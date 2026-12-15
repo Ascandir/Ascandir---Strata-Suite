@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ascandir - Strata Suite</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icon.svg" alt=""><div><b>Strata Suite</b><small>Ascandir · lokale KI-Werkstatt</small></div></div>
+  <div class="chips" id="statusChips"></div>
+  <div class="active-strip" id="activeStrip" title="Aktive Agenten und Erweiterungen"></div>
+  <button class="btn update-badge" id="btnUpdateBadge" hidden title="Neue Version verfügbar">⬆ Update</button>
+  <button class="btn danger" id="btnShutdown" title="Oberfläche, Agenten und Strata sauber beenden">⏻ Herunterfahren</button>
+</header>
+
+<div class="layout">
+  <aside class="side">
+    <section class="card meter" id="meter">
+      <div class="meter-head"><span>Schreibtempo</span><span class="phase" id="mPhase">–</span></div>
+      <div class="meter-big"><span id="mTps">0</span><small>Token/s</small></div>
+      <canvas id="mSpark" width="320" height="56"></canvas>
+      <div class="meter-grid">
+        <div><small>geschrieben</small><b id="mGen">–</b></div>
+        <div><small>Ø Tempo</small><b id="mMean">–</b></div>
+        <div><small>Prompt</small><b id="mPrompt">–</b></div>
+        <div><small>Dauer</small><b id="mElapsed">–</b></div>
+      </div>
+      <button class="btn strata-btn" id="btnStrata" disabled>…</button>
+    </section>
+
+    <section class="card projects">
+      <div class="card-head"><span>Lokale Projekte</span>
+        <button class="btn small" id="btnNewProject" title="Neues Projekt anlegen">＋ Neu</button></div>
+      <input class="search" id="projectFilter" placeholder="Projekt suchen …">
+      <div class="list" id="projectList"><div class="empty">Lade …</div></div>
+    </section>
+  </aside>
+
+  <main class="main">
+    <nav class="tabs" id="tabs">
+      <button data-view="chat" class="on">💬 Agent</button>
+      <button data-view="github">🐙 GitHub</button>
+      <button data-view="catalog">🧩 Agenten &amp; Plugins</button>
+      <button data-view="models">🧠 Modelle</button>
+      <button data-view="settings">⚙ Einstellungen</button>
+    </nav>
+
+    <section class="view" id="view-setup">
+      <div class="wizard">
+        <h1>Willkommen in der Strata Suite 👋</h1>
+        <p class="muted">Einmalige Einrichtung – danach ist alles bereit. Alles landet in deinem Programmordner, nichts in AppData.</p>
+        <div class="wstep" id="ws1"><div class="wnum">1</div><div class="wbody">
+          <h3>Programme einrichten</h3>
+          <div id="setupSteps" class="setup-steps"></div>
+          <div class="setup-last muted" id="setupLast"></div>
+          <button class="btn small" id="btnSetupRetry" hidden>↻ Erneut versuchen</button>
+        </div></div>
+        <div class="wstep" id="ws2"><div class="wnum">2</div><div class="wbody">
+          <h3>Mit GitHub verbinden</h3>
+          <div id="ghBox"></div>
+        </div></div>
+        <div class="wstep" id="ws3"><div class="wnum">3</div><div class="wbody">
+          <h3>KI-Modell wählen</h3>
+          <p class="muted">Das Modell wird einmalig heruntergeladen (viele GB) und Strata danach fürs Heimnetz gestartet. Du kannst es später im Tab „Modelle“ jederzeit wechseln.</p>
+          <div id="wizModels" class="model-list"></div>
+        </div></div>
+        <div class="wstep" id="ws4"><div class="wnum">4</div><div class="wbody">
+          <h3>Fertig</h3>
+          <p class="muted" id="wizDoneText">Sobald Schritt 1 fertig ist, kannst du loslegen – Download und GitHub laufen auch im Hintergrund weiter.</p>
+          <button class="btn primary" id="btnWizardDone" disabled>Los geht's →</button>
+        </div></div>
+      </div>
+    </section>
+
+    <section class="view on" id="view-chat">
+      <div class="chatbar" id="chatbar">
+        <div class="chat-title"><span id="chatProject">Kein Projekt gewählt</span><small id="chatInfo"></small></div>
+        <select id="sessionSelect" title="Sitzung wählen" disabled></select>
+        <button class="btn small" id="btnNewSession" disabled>＋ Neue Sitzung</button>
+        <button class="btn small" id="btnUpload" disabled>⬆ Hochladen</button>
+        <button class="btn small ghost" id="btnExplorer" disabled title="Ordner im Explorer öffnen">📁</button>
+        <button class="btn small ghost" id="btnPopout" disabled title="Chat in eigenem Tab öffnen">↗</button>
+      </div>
+      <div class="chat-frame">
+        <div class="placeholder" id="chatPlaceholder">
+          <h2>Willkommen, Tim 👋</h2>
+          <p>Wähle links ein Projekt oder lege ein neues an. Der Agent öffnet sich dann hier.</p>
+          <p class="hint">Tipp: Mit <kbd>Tab</kbd> im Chat wechselst du zwischen <b>build</b> (darf ändern) und <b>plan</b> (nur planen). Hilfs-Agenten rufst du mit <b>@name</b>.</p>
+        </div>
+        <iframe id="chatFrame" title="Agent" hidden></iframe>
+      </div>
+    </section>
+
+    <section class="view" id="view-github">
+      <div class="view-head"><h2>GitHub</h2><span id="ghUser" class="muted"></span>
+        <input class="search" id="repoFilter" placeholder="Repo suchen …"><button class="btn small" id="btnReloadRepos">↻ Aktualisieren</button></div>
+      <div class="repo-grid" id="repoList"><div class="empty">Lade …</div></div>
+    </section>
+
+    <section class="view" id="view-catalog">
+      <div class="view-head"><h2>Agenten &amp; Plugins</h2>
+        <span class="muted">Änderungen werden im Hintergrund übernommen – der Agent wird dabei kurz neu geladen.</span>
+        <button class="btn small primary" id="btnUpdateAddons" style="margin-left:auto">⟳ Agenten &amp; Plugins aktualisieren</button></div>
+      <div class="cat-filter" id="catFilter">
+        <button class="on" data-f="all">Alle</button><button data-f="installed">Installiert</button><button data-f="agent">Agenten</button><button data-f="mcp">Plugins</button>
+      </div>
+      <div class="warn-note">Tipp: Lokale Modelle arbeiten besser mit wenigen Werkzeugen. Schalte nur ein, was du gerade brauchst.</div>
+      <h3>Gerade aktiv im Agenten</h3>
+      <div class="live-agents" id="liveAgents"><div class="empty">Agenten-Server startet …</div></div>
+      <h3>Katalog</h3>
+      <div class="cat-grid" id="catalogList"></div>
+      <div class="two-col">
+        <div class="card">
+          <h3>Eigenen Agenten anlegen</h3>
+          <label>Name<input id="agName" placeholder="z. B. spielleiter-helfer"></label>
+          <label>Wofür ist er da? <small>(der Haupt-Agent liest das, um zu entscheiden, wann er ihn ruft)</small><input id="agDesc" placeholder="Erstellt NSCs und Beute für D&amp;D-Sitzungen"></label>
+          <label>Art<select id="agMode"><option value="subagent">Hilfs-Agent (wird bei Bedarf gerufen, @name)</option><option value="primary">Haupt-Agent (mit Tab wählbar)</option></select></label>
+          <label>Anweisungen<textarea id="agPrompt" rows="5" placeholder="Du bist … Antworte auf Deutsch. …"></textarea></label>
+          <button class="btn primary" id="btnCreateAgent">Agent anlegen</button>
+        </div>
+        <div class="card">
+          <h3>Eigenes Plugin (MCP-Server) hinzufügen</h3>
+          <label>Name<input id="mcpName" placeholder="z. B. meine-doku"></label>
+          <label>Adresse (https://…) oder Befehl<input id="mcpTarget" placeholder="https://example.com/mcp   oder   npx -y paket-name"></label>
+          <p class="muted">Viele Plugins findest du auf <b>mcpservers.org</b> oder <b>smithery.ai</b>. Füge nur Plugins aus Quellen hinzu, denen du vertraust – sie laufen mit deinen Rechten.</p>
+          <button class="btn primary" id="btnAddMcp">Plugin hinzufügen</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-models">
+      <div class="view-head"><h2>KI-Modelle</h2><span class="muted">Aktiv: <b id="curModel">–</b></span>
+        <button class="btn small" id="btnReloadModels" style="margin-left:auto">↻ Aktualisieren</button></div>
+      <p class="muted">„Installieren &amp; verwenden“ lädt ein Modell einmalig herunter (viele GB, in deinen Strata-Ordner) und startet Strata damit neu.
+        „Löschen“ entfernt die Modelldateien wieder. Das aktive Modell kann nicht gelöscht werden.</p>
+      <div id="modelList" class="model-list"><div class="empty">Prüfe installierte Modelle …</div></div>
+      <div class="card" style="margin-top:14px;max-width:560px">
+        <h3>Weiteres Strata-Modell hinzufügen</h3>
+        <p class="muted">Namen findest du in der Strata-Modellliste (z. B. Familie <b>qwen</b>, Größe <b>IQ2_XS</b>).</p>
+        <div style="display:flex;gap:8px"><input class="search" id="mdFamily" placeholder="Familie, z. B. qwen"><input class="search" id="mdModel" placeholder="Größe, z. B. IQ2_XS"><button class="btn" id="btnAddModel">Hinzufügen</button></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-settings">
+      <div class="view-head"><h2>Einstellungen</h2></div>
+      <div class="two-col">
+        <div class="card">
+          <h3>Updates</h3>
+          <div class="suite-update" id="suiteUpdate"><span class="muted">Prüfe auf neue Version …</span></div>
+          <div id="versionInfo" class="muted">Prüfe Versionen …</div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+            <button class="btn primary" id="btnUpdateAll">⟳ Alles aktualisieren</button>
+            <button class="btn" id="btnUpdateAddons2">Nur Agenten &amp; Plugins</button>
+            <button class="btn" id="btnUpdateOc">Nur OpenCode (Agenten-Programm)</button>
+            <button class="btn" id="btnUpdateStrata">Nur Strata (KI-Engine)</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Heimnetz-Zugriff (API)</h3>
+          <p class="muted">So erreichen SillyTavern, euer Foundry-Modul &amp; Co. dein Strata – OpenAI-kompatibel.</p>
+          <div class="radio-row"><label><input type="radio" name="access" value="lan"> im Heimnetz erreichbar</label><label><input type="radio" name="access" value="local"> nur dieser PC</label></div>
+          <div id="netBox" class="net-box"><span class="muted">Lade …</span></div>
+          <details class="howto"><summary>So trägst du es ein</summary>
+            <p><b>SillyTavern:</b> API → <i>Chat Completion</i> → Quelle <i>Custom (OpenAI-compatible)</i> → Adresse wie oben (mit <code>/v1</code>) und den API-Key eintragen, dann „Connect“.</p>
+            <p><b>Foundry-Modul / eigene Tools:</b> OpenAI-kompatible Adresse <code>…/v1/chat/completions</code>, Header <code>Authorization: Bearer &lt;Key&gt;</code>.</p>
+            <p>Beim ersten Start fragt Windows evtl., ob Strata ins Netzwerk darf – dort <b>Private Netzwerke</b> erlauben.</p>
+          </details>
+        </div>
+        <div class="card">
+          <h3>Dienste &amp; Wartung</h3>
+          <button class="btn" id="btnAgentRestart">↻ Agent neu laden</button>
+          <button class="btn" id="btnRepair">🛠 Einrichtung prüfen / reparieren</button>
+          <button class="btn ghost" id="btnOpenRoot">📁 Programmordner öffnen</button>
+          <button class="btn ghost" id="btnStrataUi">Strata-Monitor öffnen ↗</button>
+          <button class="btn ghost" id="btnOcUi">OpenCode-Oberfläche öffnen ↗</button>
+          <p class="muted" id="rootInfo"></p>
+          <h3>Letzte Vorgänge</h3>
+          <div id="jobHistory" class="job-history"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="jobs" id="jobs"></div>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"><div id="dlgBody"></div><div class="dlg-actions" id="dlgActions"></div></form></dialog>
+
+<div class="shutdown-screen" id="shutdownScreen" hidden>
+  <div><img src="icon.svg" alt=""><h2 id="sdTitle">Fahre herunter …</h2><p id="sdStep"></p></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+name: Release
+
+# Neues Release:  VERSION und CHANGELOG.md anpassen, committen, dann Tag "v<Version>" pushen.
+# Der Workflow baut das Setup und veroeffentlicht es als GitHub-Release.
+# Die Strata Suite findet es ueber den Updater automatisch.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Werkzeuge installieren (mono, llvm-windres, zip)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q mono-devel llvm zip
+
+      - name: Version pruefen
+        id: ver
+        run: |
+          VER="$(tr -d ' \r\n' < VERSION)"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "v$VER" ]]; then
+            echo "Tag ${GITHUB_REF_NAME} passt nicht zu VERSION $VER"; exit 1
+          fi
+          node --check app/control-center/server.js
+          node --check app/control-center/public/app.js
+
+      - name: Bauen
+        run: bash build/build.sh
+
+      - name: Release-Notizen aus CHANGELOG.md
+        run: |
+          awk -v v="## ${{ steps.ver.outputs.version }}" '$0 ~ "^## " {p = (index($0, v) == 1)} p' CHANGELOG.md | tail -n +2 > notes.md
+          [ -s notes.md ] || echo "Version ${{ steps.ver.outputs.version }}" > notes.md
+          cat notes.md
+
+      - name: Release veroeffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ steps.ver.outputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.exe --clobber
+          else
+            gh release create "$TAG" dist/*.exe --title "Ascandir - Strata Suite ${{ steps.ver.outputs.version }}" --notes-file notes.md
+          fi

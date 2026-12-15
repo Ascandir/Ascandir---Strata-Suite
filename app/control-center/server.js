@@ -1,0 +1,871 @@
+// Ascandir - Strata Suite - lokaler Server (Node.js, keine Zusatzpakete)
+// Richtet beim ersten Start alles ein (Git, GitHub-CLI, OpenCode, Strata fuers Heimnetz, Grundausstattung an Agenten),
+// startet/stoppt Strata per Knopf und den Agenten-Server (OpenCode), liefert die Weboberflaeche aus.
+// Alles - auch was Strata/OpenCode sonst in AppData ablegen wuerden - bleibt im Programmordner.
+'use strict';
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn, execFile } = require('child_process');
+
+const VERSION = (() => { try { return fs.readFileSync(path.join(__dirname, 'version.txt'), 'utf8').trim(); } catch { return 'dev'; } })();
+const REPO = 'Ascandir/Ascandir---Strata-Suite';            // hier liegen die Releases fuer den Updater
+const IS_WIN = process.platform === 'win32';
+const HERE = __dirname;
+const ROOT = process.env.CC_ROOT || path.resolve(HERE, '..');
+const PUBLIC = path.join(HERE, 'public');
+const SETTINGS_FILE = path.join(HERE, 'settings.json');
+const LOG_FILE = path.join(HERE, 'control-center.log');
+const CATALOG_FILE = path.join(HERE, 'catalog.json');
+
+const P = {
+  projects: path.join(ROOT, 'Projekte'),
+  tools: path.join(ROOT, 'tools'),
+  node: path.join(ROOT, 'tools', 'node'),
+  npmGlobal: path.join(ROOT, 'tools', 'npm-global'),
+  git: path.join(ROOT, 'tools', 'git'),
+  gh: path.join(ROOT, 'tools', 'gh'),
+  strataData: path.join(ROOT, 'strata'),
+  strataBin: path.join(ROOT, 'strata', 'terminal', 'current', 'bin'),
+  components: path.join(ROOT, 'strata', 'components'),
+  models: path.join(ROOT, 'modelle'),
+  ocRoot: path.join(ROOT, 'opencode'),
+  ocConfig: path.join(ROOT, 'opencode', 'config', 'opencode'),
+  gitCfg: path.join(ROOT, 'git-config', 'gitconfig'),
+  ghCfg: path.join(ROOT, 'gh-config'),
+  cache: path.join(ROOT, 'cache'),
+  temp: path.join(ROOT, 'temp'),
+  appLocal: path.join(ROOT, 'appdata', 'local'),
+  appRoaming: path.join(ROOT, 'appdata', 'roaming'),
+};
+P.ocJson = path.join(P.ocConfig, 'opencode.json');
+P.agents = path.join(P.ocConfig, 'agents');
+P.agentsOff = path.join(P.ocConfig, 'agents-aus');
+
+// ------------------------------------------------------------------ Einstellungen
+const DEFAULTS = { port: 4100, opencodePort: 4096, strataPort: 8080, access: 'lan', family: null, model: null, setupDone: false, wizardDone: false };
+let settings = (() => { let s = {}; try { s = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch { } return Object.assign({}, DEFAULTS, s); })();
+function saveSettings() { fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); }
+
+function log(...a) {
+  const line = `[${new Date().toISOString()}] ${a.join(' ')}`;
+  console.log(line);
+  try { fs.appendFileSync(LOG_FILE, line + '\n'); } catch { }
+}
+
+// ------------------------------------------------------------------ Werkzeuge und Umgebung
+function findFile(dir, name, depth = 4) {
+  try {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const e of entries) if (e.isFile() && e.name.toLowerCase() === name.toLowerCase()) return path.join(dir, e.name);
+    if (depth > 0) for (const e of entries) if (e.isDirectory() && e.name !== '.git') { const r = findFile(path.join(dir, e.name), name, depth - 1); if (r) return r; }
+  } catch { }
+  return null;
+}
+const TOOLS = {};
+function refreshTools() {
+  if (!IS_WIN) {   // nur fuer Tests ausserhalb von Windows
+    Object.assign(TOOLS, { gh: 'gh', git: 'git', strata: process.env.CC_STRATA || 'strata', opencode: process.env.CC_OPENCODE || 'opencode', npm: 'npm' });
+    TOOLS.has = { git: true, gh: true, opencode: true, strata: true };
+  } else {
+    const gh = findFile(P.gh, 'gh.exe');
+    const git = path.join(P.git, 'cmd', 'git.exe');
+    const strata = path.join(P.strataBin, 'strata.cmd');
+    const oc = findFile(path.join(P.npmGlobal, 'node_modules', 'opencode-ai'), 'opencode.exe', 5) ||
+      findFile(path.join(P.npmGlobal, 'node_modules'), 'opencode.exe', 4) ||
+      (fs.existsSync(path.join(P.npmGlobal, 'opencode.cmd')) ? path.join(P.npmGlobal, 'opencode.cmd') : null);
+    Object.assign(TOOLS, { gh: gh || 'gh.exe', git, strata, opencode: oc || 'opencode', npm: path.join(P.node, 'npm.cmd') });
+    TOOLS.has = { git: fs.existsSync(git), gh: !!gh, opencode: !!oc, strata: fs.existsSync(strata) };
+  }
+  buildEnv();
+}
+const ENV = {};
+function buildEnv() {
+  for (const k of Object.keys(ENV)) delete ENV[k];
+  Object.assign(ENV, process.env);
+  if (IS_WIN) {
+    const extra = [P.node, P.npmGlobal, path.join(P.git, 'cmd'), path.join(P.git, 'bin'), TOOLS.has && TOOLS.has.gh ? path.dirname(TOOLS.gh) : P.gh, P.strataBin];
+    const key = Object.keys(ENV).find((k) => k.toLowerCase() === 'path') || 'Path';
+    ENV[key] = extra.join(';') + ';' + (ENV[key] || '');
+    Object.assign(ENV, {
+      // alles, was Programme sonst in AppData/Temp ablegen, bleibt im Programmordner
+      APPDATA: P.appRoaming, LOCALAPPDATA: P.appLocal, TEMP: P.temp, TMP: P.temp,
+      npm_config_prefix: P.npmGlobal, npm_config_cache: path.join(P.cache, 'npm'), npm_config_update_notifier: 'false',
+      XDG_CONFIG_HOME: path.join(P.ocRoot, 'config'), XDG_DATA_HOME: path.join(P.ocRoot, 'data'),
+      XDG_CACHE_HOME: path.join(P.ocRoot, 'cache'), XDG_STATE_HOME: path.join(P.ocRoot, 'state'),
+      GH_CONFIG_DIR: P.ghCfg, GIT_CONFIG_GLOBAL: P.gitCfg,
+      STRATA_DATA_DIR: P.strataData, STRATA_COMPONENTS_DIR: P.components, STRATA_NO_PATH: '1',
+      PLAYWRIGHT_BROWSERS_PATH: path.join(P.cache, 'playwright'),
+    });
+  }
+  ENV.NO_PROXY = [process.env.NO_PROXY, '127.0.0.1,localhost'].filter(Boolean).join(',');
+  ENV.no_proxy = ENV.NO_PROXY;
+  ENV.GH_PROMPT_DISABLED = '1';
+}
+for (const d of [P.projects, P.tools, P.temp, P.cache, P.appLocal, P.appRoaming, P.ghCfg, path.dirname(P.gitCfg), P.ocConfig, P.models])
+  fs.mkdirSync(d, { recursive: true });
+refreshTools();
+
+// ------------------------------------------------------------------ Prozesse ausfuehren
+function q(a) { a = String(a); return /[\s"&|<>^()%!]/.test(a) || a === '' ? '"' + a.replace(/"/g, '""') + '"' : a; }
+function spawnAny(file, args, opts) {
+  if (IS_WIN && /\.(cmd|bat)$/i.test(file)) {
+    const line = '"' + [file, ...args].map(q).join(' ') + '"';
+    return spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', line], Object.assign({ windowsVerbatimArguments: true }, opts));
+  }
+  return spawn(file, args, opts);
+}
+const children = new Set();     // alle laufenden Hilfsprozesse - werden beim Herunterfahren mit beendet
+function run(file, args, opts = {}) {
+  return new Promise((resolve) => {
+    let child;
+    try { child = spawnAny(file, args, { cwd: opts.cwd || ROOT, env: opts.env || ENV, windowsHide: true }); }
+    catch (e) { return resolve({ code: -1, out: String(e) }); }
+    if (!opts.noTrack) { children.add(child); child.on('close', () => children.delete(child)); }
+    let out = '';
+    const onData = (d) => { const s = d.toString(); out += s; if (opts.onLine) s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).forEach(opts.onLine); if (opts.onData) opts.onData(s, child); };
+    child.stdout.on('data', onData); child.stderr.on('data', onData);
+    if (!opts.keepStdin) child.stdin.end();
+    const timer = opts.timeout ? setTimeout(() => { try { child.kill(); } catch { } }, opts.timeout) : null;
+    child.on('error', (e) => { if (timer) clearTimeout(timer); resolve({ code: -1, out: out + String(e) }); });
+    child.on('close', (code) => { if (timer) clearTimeout(timer); resolve({ code, out }); });
+  });
+}
+const git = (cwd, args, o = {}) => run(TOOLS.git, args, Object.assign({ cwd }, o));
+const gh = (args, o = {}) => run(TOOLS.gh, args, o);
+const strata = (args, o = {}) => run(TOOLS.strata, args, o);
+
+function download(url, file, say, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { headers: { 'User-Agent': 'strata-control-center' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        if (redirects > 8) return reject(new Error('Zu viele Weiterleitungen'));
+        return resolve(download(new URL(res.headers.location, url).toString(), file, say, redirects + 1));
+      }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error(`Download fehlgeschlagen (${res.statusCode}): ${url}`)); }
+      const total = parseInt(res.headers['content-length'] || '0', 10); let got = 0, lastPct = -10;
+      const out = fs.createWriteStream(file);
+      res.on('data', (d) => { got += d.length; const pct = total ? Math.floor(got * 100 / total) : 0; if (say && total && pct >= lastPct + 10) { lastPct = pct; say(`  ${pct} % (${(got / 1e6).toFixed(0)} von ${(total / 1e6).toFixed(0)} MB)`); } });
+      res.pipe(out);
+      out.on('finish', () => out.close(() => resolve(file)));
+      out.on('error', reject);
+    });
+    req.on('error', reject);
+    req.setTimeout(60000, () => req.destroy(new Error('Zeitueberschreitung beim Download')));
+  });
+}
+function getJson(url) {
+  return new Promise((resolve, reject) => {
+    (url.startsWith('http:') ? http : https).get(url, { headers: { 'User-Agent': 'strata-control-center', Accept: 'application/json' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) { res.resume(); return resolve(getJson(res.headers.location)); }
+      let b = ''; res.on('data', (d) => b += d); res.on('end', () => { try { resolve(JSON.parse(b)); } catch (e) { reject(new Error('Ungueltige Antwort von ' + url)); } });
+    }).on('error', reject);
+  });
+}
+async function latestAsset(repo, re) {
+  const rel = await getJson(`https://api.github.com/repos/${repo}/releases/latest`);
+  const a = (rel.assets || []).find((x) => re.test(x.name));
+  if (!a) throw new Error(`Keine passende Datei in ${repo} gefunden`);
+  return a;
+}
+
+// ------------------------------------------------------------------ Hintergrund-Jobs mit Protokoll
+const jobs = new Map(); let jobSeq = 0;
+function runningJob(prefix) { return [...jobs.values()].find((j) => j.state === 'running' && j.title.startsWith(prefix)); }
+function startJob(title, fn) {
+  const job = { id: String(++jobSeq), title, lines: [], state: 'running', started: Date.now() };
+  jobs.set(job.id, job);
+  const say = (l) => { job.lines.push(String(l)); if (job.lines.length > 600) job.lines.shift(); log(`[${title}]`, l); broadcast({ type: 'job', job: jobView(job) }); };
+  broadcast({ type: 'job', job: jobView(job) });
+  Promise.resolve().then(() => fn(say)).then(
+    () => { job.state = 'done'; say('Fertig.'); },
+    (e) => { job.state = 'failed'; say('Fehler: ' + (e && e.message || e)); log(e && e.stack || e); });
+  return job;
+}
+function jobView(j) { return { id: j.id, title: j.title, state: j.state, lines: j.lines.slice(-200), started: j.started }; }
+
+// ------------------------------------------------------------------ JSON-Helfer / Katalog
+function readJson(f, fb) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return fb; } }
+function writeJson(f, o) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(o, null, 2)); }
+function mcpServers(cfg) { if (!cfg.mcp) cfg.mcp = {}; if (!cfg.mcp.servers) cfg.mcp.servers = {}; return cfg.mcp.servers; }
+function catalog() { return readJson(CATALOG_FILE, { items: [] }).items; }
+function substitute(v) {
+  if (typeof v === 'string') return v.split('{ROOT}').join(ROOT);
+  if (Array.isArray(v)) return v.map(substitute);
+  if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = substitute(v[k]); return o; }
+  return v;
+}
+
+// ------------------------------------------------------------------ Ersteinrichtung
+const RULES = `# Regeln für alle Arbeiten
+
+## Wer ich bin
+Ich heiße Tim und kann nicht programmieren. Erkläre alles kurz und in einfachem Deutsch.
+Antworte immer auf Deutsch. Code-Kommentare und README ebenfalls auf Deutsch.
+
+## Wie du arbeitest
+- Baue fertige, lauffähige Programme, keine halben Beispiele.
+- Wenn du dir bei einer Bibliothek, Version oder Schnittstelle nicht sicher bist: nutze zuerst die Websuche (Werkzeuge \`web_search\` und \`web_fetch\`) und lies die aktuelle Dokumentation.
+- Teste, was du gebaut hast: starte das Programm bzw. die Tests und behebe Fehler, bevor du sagst, dass es fertig ist.
+- Arbeite in kleinen Schritten und committe nach jedem funktionierenden Schritt mit Git (kurze deutsche Commit-Nachricht).
+- Lege zu jedem Projekt eine README.md an: was das Programm macht, wie man es installiert und startet.
+- Lege eine passende .gitignore an. Schreibe niemals Passwörter, API-Keys oder Tokens in Dateien, die committet werden.
+
+## Regeln für Windows-Programme
+- Das Programm bekommt einen echten Installer, bei dem der Installationsordner frei wählbar ist.
+- ALLE Daten (Einstellungen, Caches, Module, KI-Modelle, Python, Logs) liegen im Installationsordner, nicht in AppData und nicht auf C: außerhalb des gewählten Ordners.
+- Alle Voraussetzungen werden automatisch mitinstalliert (z. B. ein portables Python im Programmordner).
+- Hilfsprozesse (z. B. Python) werden beendet, wenn das Programm beendet wird.
+- Wenn sinnvoll: das Programm erkennt Updates von GitHub-Releases, schlägt sie vor und installiert sie per Klick.
+
+## GitHub
+- Für GitHub nutzt du die GitHub-CLI \`gh\` (ich bin dort schon angemeldet) und \`git\`.
+- Bevor du ein neues Repository anlegst, etwas hochlädst (push) oder ein Release veröffentlichst: sag mir kurz, was du vorhast (Repo-Name, öffentlich oder privat), und warte auf mein OK.
+- Neue Repos sind standardmäßig privat. Namensschema meiner Repos: \`Ascandir---<Projektname>\`.
+`;
+const SETUP_STEPS = [
+  { id: 'git', label: 'Git (Versionsverwaltung)', done: () => TOOLS.has.git, run: async (say) => {
+    const a = await latestAsset('git-for-windows/git', /^PortableGit-.*-64-bit\.7z\.exe$/);
+    const exe = path.join(P.temp, a.name);
+    say('Lade ' + a.name + ' ...'); await download(a.browser_download_url, exe, say);
+    say('Entpacke ...');
+    const r = await run(exe, ['-o' + P.git, '-y'], { timeout: 600000 });
+    try { fs.unlinkSync(exe); } catch { }
+    if (r.code !== 0) throw new Error('Git konnte nicht entpackt werden.');
+  } },
+  { id: 'gh', label: 'GitHub-CLI', done: () => TOOLS.has.gh, run: async (say) => {
+    const a = await latestAsset('cli/cli', /_windows_amd64\.zip$/);
+    const zip = path.join(P.temp, a.name);
+    say('Lade ' + a.name + ' ...'); await download(a.browser_download_url, zip, say);
+    fs.mkdirSync(P.gh, { recursive: true });
+    const r = await run(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', zip, '-C', P.gh]);
+    try { fs.unlinkSync(zip); } catch { }
+    if (r.code !== 0) throw new Error('GitHub-CLI konnte nicht entpackt werden: ' + r.out);
+  } },
+  { id: 'opencode', label: 'OpenCode (Agenten-Programm)', done: () => TOOLS.has.opencode, run: async (say) => {
+    const r = await run(TOOLS.npm, ['install', '-g', 'opencode-ai@latest'], { onLine: say, timeout: 900000 });
+    if (r.code !== 0) throw new Error('OpenCode konnte nicht installiert werden.');
+  } },
+  { id: 'strata', label: 'Strata (KI-Engine)', done: () => TOOLS.has.strata, run: async (say) => {
+    const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const r = await run(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+      'irm -TimeoutSec 120 https://github.com/Niko1221/Strata/releases/latest/download/install.ps1 | iex'], { onLine: say, timeout: 900000 });
+    if (r.code !== 0) throw new Error('Strata konnte nicht installiert werden.');
+  } },
+  { id: 'base', label: 'Grundausstattung (Regeln, Agenten, Websuche)', done: () => !!settings.baseInstalled, run: async (say) => {
+    const rules = path.join(P.ocConfig, 'AGENTS.md');
+    if (!fs.existsSync(rules)) { fs.writeFileSync(rules, RULES.replace(/\r?\n/g, '\r\n')); say('Regeln für den Agenten angelegt (AGENTS.md).'); }
+    const cfg = readJson(P.ocJson, { $schema: 'https://opencode.ai/config.json', share: 'disabled' });
+    const servers = mcpServers(cfg);
+    for (const it of catalog().filter((x) => x.default)) {
+      if (it.type === 'mcp' && !servers[it.id]) { servers[it.id] = substitute(it.config); say('Plugin: ' + it.name); }
+      if (it.type === 'agent' && !fs.existsSync(path.join(P.agents, it.id + '.md')) && !fs.existsSync(path.join(P.agentsOff, it.id + '.md'))) {
+        fs.mkdirSync(P.agents, { recursive: true }); fs.writeFileSync(path.join(P.agents, it.id + '.md'), it.content.replace(/\r?\n/g, '\r\n')); say('Agent: ' + it.name);
+      }
+    }
+    writeJson(P.ocJson, cfg);
+    await git(ROOT, ['config', '--global', 'init.defaultBranch', 'main']);
+    await git(ROOT, ['config', '--global', 'core.autocrlf', 'true']);
+    writeTerminalCmd();
+    settings.baseInstalled = true; saveSettings();
+  } },
+];
+function setupState() {
+  return SETUP_STEPS.map((s) => ({ id: s.id, label: s.label, done: !!s.done(), state: setupRunning && setupRunning.step === s.id ? 'running' : (s.done() ? 'done' : 'todo') }));
+}
+let setupRunning = null;
+function runSetup() {
+  if (runningJob('Einrichtung')) return runningJob('Einrichtung');
+  return startJob('Einrichtung', async (say) => {
+    setupRunning = { step: null };
+    try {
+      for (const s of SETUP_STEPS) {
+        refreshTools();
+        if (s.done()) { say('✓ ' + s.label + ' ist schon da.'); continue; }
+        setupRunning.step = s.id; broadcast({ type: 'setup', steps: setupState() });
+        say('▶ ' + s.label + ' ...');
+        await s.run(say);
+        refreshTools();
+        say('✓ ' + s.label);
+        broadcast({ type: 'setup', steps: setupState() });
+      }
+      settings.setupDone = true; saveSettings();
+      broadcast({ type: 'setup', steps: setupState(), done: true });
+      if (!oc) await ocStart(say);
+    } finally { setupRunning = null; broadcast({ type: 'setup', steps: setupState() }); }
+  });
+}
+function writeTerminalCmd() {
+  if (!IS_WIN) return;
+  const lines = ['@echo off', 'rem Terminal mit allen Werkzeugen (strata, opencode, git, gh, node) - alles im Programmordner',
+    `set "PATH=${P.node};${P.npmGlobal};${P.git}\\cmd;${P.git}\\bin;${TOOLS.has.gh ? path.dirname(TOOLS.gh) : P.gh};${P.strataBin};%PATH%"`];
+  for (const k of ['APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'npm_config_prefix', 'npm_config_cache', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'GH_CONFIG_DIR', 'GIT_CONFIG_GLOBAL', 'STRATA_DATA_DIR', 'STRATA_COMPONENTS_DIR', 'STRATA_NO_PATH'])
+    lines.push(`set "${k}=${ENV[k]}"`);
+  lines.push(`cd /d "${P.projects}"`, 'title Strata Terminal', 'cmd /k echo Werkzeuge bereit: strata, opencode, git, gh, node');
+  fs.writeFileSync(path.join(ROOT, 'Terminal.cmd'), lines.join('\r\n') + '\r\n');
+}
+
+// ------------------------------------------------------------------ GitHub-Anmeldung (Geraete-Code im Browser)
+let ghLogin = { state: 'idle' };
+async function ghWho() { if (!TOOLS.has.gh) return null; const r = await gh(['api', 'user', '--jq', '.login + " " + (.id|tostring)']); if (r.code !== 0) return null; const [login, id] = r.out.trim().split(/\s+/); return login ? { login, id } : null; }
+function startGhLogin() {
+  if (ghLogin.state === 'waiting') return ghLogin;
+  ghLogin = { state: 'starting' };
+  const env = Object.assign({}, ENV); delete env.GH_PROMPT_DISABLED;
+  let entered = false;
+  run(TOOLS.gh, ['auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--web', '--skip-ssh-key'], {
+    env, keepStdin: true, timeout: 15 * 60000,
+    onData: (s, child) => {
+      const c = /([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(s);
+      if (c && !ghLogin.code) { ghLogin = { state: 'waiting', code: c[1], url: 'https://github.com/login/device' }; broadcast({ type: 'gh-login', s: ghLogin }); }
+      if (/press enter/i.test(s) && !entered) { entered = true; try { child.stdin.write('\n'); } catch { } }
+    },
+  }).then(async (r) => {
+    if (r.code === 0) {
+      await gh(['auth', 'setup-git']);
+      const who = await ghWho();
+      if (who) { await git(ROOT, ['config', '--global', 'user.name', who.login]); await git(ROOT, ['config', '--global', 'user.email', `${who.id}+${who.login}@users.noreply.github.com`]); }
+      ghLogin = { state: 'done', login: who && who.login };
+    } else ghLogin = { state: 'failed', error: r.out.trim().split(/\r?\n/).slice(-3).join(' ') };
+    broadcast({ type: 'gh-login', s: ghLogin });
+  });
+  return ghLogin;
+}
+
+// ------------------------------------------------------------------ Strata
+let strataKey = null;
+let strataState = { up: false, busy: false };
+async function readStrataKey() {
+  const r = await strata(['launch', '--show-key'], { timeout: 30000 });
+  const first = r.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] || '';
+  strataKey = r.code === 0 && /^\S{8,}$/.test(first) ? first : null;
+  return strataKey;
+}
+async function strataStart(say) {
+  if (!TOOLS.has.strata) throw new Error('Strata ist noch nicht installiert - fuehre zuerst die Einrichtung aus.');
+  if (!settings.family || !settings.model) throw new Error('Noch kein Modell gewaehlt - waehle eins im Tab "Modelle".');
+  say(`Starte Strata mit ${settings.family} ${settings.model} fuers ${settings.access === 'lan' ? 'Heimnetz' : 'eigene PC'} ...`);
+  say('(Beim ersten Mal werden Engine und Modell heruntergeladen - das kann lange dauern. Beim normalen Start 1-3 Minuten.)');
+  const args = ['launch', '--family', settings.family, '--model', settings.model, '--access', settings.access || 'lan', '--data-dir', P.models, '--yes', '--no-tui'];
+  let r = await strata(args, { onLine: say });
+  if (r.code !== 0) {
+    say('Strata haengt oder laeuft mit anderen Einstellungen - wird neu gestartet ...');
+    await strata(['launch', '--stop'], { onLine: say });
+    r = await strata(args, { onLine: say });
+  }
+  if (r.code !== 0) throw new Error('Strata konnte nicht starten (Details oben).');
+  await readStrataKey();
+  await connectOpencode(say);
+  broadcast({ type: 'network-changed' });
+}
+async function strataStop(say) { say('Beende Strata ...'); await strata(['launch', '--stop'], { onLine: say, timeout: 120000 }); }
+async function connectOpencode(say) {
+  // "strata connect" schreibt nach ~/.config/opencode - wir uebernehmen das Ergebnis in den Programmordner und raeumen auf
+  say('Verbinde den Agenten mit Strata ...');
+  const userRoot = path.join(os.homedir(), '.config'), userOc = path.join(userRoot, 'opencode'), written = path.join(userOc, 'opencode.json');
+  const hadRoot = fs.existsSync(userRoot), hadOc = fs.existsSync(userOc), hadFile = fs.existsSync(written);
+  const before = readJson(P.ocJson, {});
+  const backup = hadFile ? fs.readFileSync(written) : null;
+  fs.mkdirSync(userOc, { recursive: true }); writeJson(written, before);
+  await strata(['connect', 'opencode', '--write', '--yes'], { onLine: say });
+  const fresh = readJson(written, null);
+  // Original wiederherstellen bzw. entfernen
+  if (backup) fs.writeFileSync(written, backup); else { try { fs.unlinkSync(written); } catch { } }
+  for (const f of fs.existsSync(userOc) ? fs.readdirSync(userOc) : []) if (/^opencode\.json\..*(bak|backup)/i.test(f) && !hadFile) { try { fs.unlinkSync(path.join(userOc, f)); } catch { } }
+  if (!hadOc) { try { fs.rmSync(userOc, { recursive: true, force: true }); } catch { } }
+  if (!hadRoot) { try { if (!fs.readdirSync(userRoot).length) fs.rmdirSync(userRoot); } catch { } }
+  if (!fresh) throw new Error('Strata hat keine Einstellungen fuer den Agenten geschrieben.');
+  fresh.mcp = before.mcp || fresh.mcp;
+  if (JSON.stringify(fresh) !== JSON.stringify(before)) {
+    writeJson(P.ocJson, fresh);
+    if (oc) await ocRestart(say);
+  }
+}
+function strataFetch(p) {
+  return new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port: settings.strataPort, path: p, timeout: 1500, headers: strataKey ? { Authorization: 'Bearer ' + strataKey } : {} }, (res) => {
+      let b = ''; res.on('data', (d) => b += d); res.on('end', () => { let j = null; try { j = JSON.parse(b); } catch { } resolve({ status: res.statusCode, json: j }); });
+    });
+    req.on('error', () => resolve(null)); req.on('timeout', () => { req.destroy(); resolve(null); });
+  });
+}
+function lanAddresses() {
+  const out = [];
+  for (const [name, list] of Object.entries(os.networkInterfaces())) for (const a of list || []) {
+    if (a.family === 'IPv4' && !a.internal && !/^169\.254\./.test(a.address) && !/vEthernet|VirtualBox|VMware|WSL|Hyper-V|Loopback|Tailscale|ZeroTier/i.test(name)) out.push({ name, address: a.address });
+  }
+  out.sort((x, y) => (/^192\.168\./.test(y.address) ? 1 : 0) - (/^192\.168\./.test(x.address) ? 1 : 0));
+  return out;
+}
+
+// ------------------------------------------------------------------ OpenCode-Server
+let oc = null, ocReady = false;
+function ocRequest(method, p, body) {
+  return new Promise((resolve) => {
+    const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
+    const req = http.request({ host: '127.0.0.1', port: settings.opencodePort, path: p, method, timeout: 15000, headers: data ? { 'content-type': 'application/json', 'content-length': data.length } : {} }, (res) => {
+      let b = ''; res.on('data', (d) => b += d); res.on('end', () => { let j = null; try { j = JSON.parse(b); } catch { } resolve({ status: res.statusCode, json: j, text: b }); });
+    });
+    req.on('error', (e) => resolve({ status: 0, error: String(e) })); req.on('timeout', () => { req.destroy(); resolve({ status: 0, error: 'timeout' }); });
+    if (data) req.write(data); req.end();
+  });
+}
+let ocQueue = Promise.resolve();          // Start/Stopp/Neustart des Agenten laufen immer nacheinander
+function ocSerial(fn) { const p = ocQueue.then(fn, fn); ocQueue = p.catch(() => { }); return p; }
+function ocStart(say) { return ocSerial(() => ocStartNow(say)); }
+async function ocStartNow(say) {
+  if (oc && ocReady) return;
+  if (!TOOLS.has.opencode) throw new Error('OpenCode ist noch nicht installiert.');
+  if (!fs.existsSync(P.ocJson)) writeJson(P.ocJson, { $schema: 'https://opencode.ai/config.json', share: 'disabled' });
+  say('Starte den Agenten-Server ...');
+  oc = spawnAny(TOOLS.opencode, ['serve', '--port', String(settings.opencodePort), '--hostname', '127.0.0.1'], { cwd: P.projects, env: ENV, windowsHide: true });
+  const me = oc;
+  oc.stdout.on('data', (d) => log('[opencode]', d.toString().trim()));
+  oc.stderr.on('data', (d) => log('[opencode]', d.toString().trim()));
+  oc.on('close', (c) => { log('OpenCode beendet, Code', c); if (oc === me) { oc = null; ocReady = false; broadcast({ type: 'oc', up: false }); } });
+  for (let i = 0; i < 80; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const r = await ocRequest('GET', '/global/health');
+    if (r.status === 200) { ocReady = true; broadcast({ type: 'oc', up: true }); say('Agenten-Server laeuft.'); return; }
+    if (oc !== me) throw new Error('OpenCode wurde unerwartet beendet (siehe control-center.log).');
+  }
+  throw new Error('OpenCode antwortet nicht.');
+}
+function killTree(child) {
+  return new Promise((resolve) => {
+    if (!child) return resolve();
+    if (IS_WIN) execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => resolve());
+    else { try { child.kill('SIGTERM'); } catch { } setTimeout(resolve, 300); }
+  });
+}
+async function ocStopNow() { const c = oc; oc = null; ocReady = false; broadcast({ type: 'oc', up: false }); await killTree(c); }
+function ocStop() { return ocSerial(ocStopNow); }
+function ocRestart(say) { return ocSerial(async () => { say('Lade den Agenten neu ...'); await ocStopNow(); await new Promise((r) => setTimeout(r, 800)); await ocStartNow(say); }); }
+
+// ------------------------------------------------------------------ Agenten & Plugins
+function agentFile(id) { const on = path.join(P.agents, id + '.md'), off = path.join(P.agentsOff, id + '.md'); return fs.existsSync(off) && !fs.existsSync(on) ? off : on; }
+function agentMeta(id) {
+  const f = agentFile(id); let t = ''; try { t = fs.readFileSync(f, 'utf8'); } catch { return null; }
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(t); const d = /^description:\s*(.*)$/m.exec(fm ? fm[1] : '');
+  return { description: d ? d[1].trim() : '', enabled: path.dirname(f) === P.agents };
+}
+function setAgentEnabled(id, on) {
+  const src = agentFile(id); if (!fs.existsSync(src)) throw new Error('Agent ist nicht installiert');
+  const dst = path.join(on ? P.agents : P.agentsOff, id + '.md'); if (src === dst) return;
+  fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.renameSync(src, dst);
+}
+function installedState() {
+  const servers = mcpServers(readJson(P.ocJson, {})); const agentFiles = [];
+  for (const d of [P.agents, P.agentsOff]) { try { agentFiles.push(...fs.readdirSync(d).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3))); } catch { } }
+  return { servers, agentFiles: [...new Set(agentFiles)] };
+}
+function catalogView() {
+  const st = installedState(); const known = new Set();
+  const view = (base, installed) => {
+    let enabled = false;
+    if (installed) enabled = base.type === 'mcp' ? st.servers[base.id].enabled !== false : !!(agentMeta(base.id) || {}).enabled;
+    return Object.assign(base, { installed, enabled });
+  };
+  const items = catalog().map((it) => {
+    known.add(it.type + ':' + it.id);
+    return view({ id: it.id, type: it.type, name: it.name, description: it.description, category: it.category, note: it.note, isDefault: !!it.default },
+      it.type === 'mcp' ? !!st.servers[it.id] : st.agentFiles.includes(it.id));
+  });
+  for (const id of Object.keys(st.servers)) if (!known.has('mcp:' + id)) { const s = st.servers[id]; items.push(view({ id, type: 'mcp', name: id, description: s.url || (s.command || []).join(' '), category: 'Eigene', custom: true }, true)); }
+  for (const id of st.agentFiles) if (!known.has('agent:' + id)) items.push(view({ id, type: 'agent', name: id, description: (agentMeta(id) || {}).description || 'Eigener Agent', category: 'Eigene', custom: true }, true));
+  return items;
+}
+function setInstalled(id, type, on) {
+  const it = catalog().find((x) => x.id === id && x.type === type);
+  if (type === 'mcp') {
+    const cfg = readJson(P.ocJson, null); if (!cfg) throw new Error('Agenten-Einstellungen nicht gefunden');
+    const servers = mcpServers(cfg);
+    if (on) { if (!it) throw new Error('Unbekanntes Plugin'); servers[id] = substitute(it.config); } else delete servers[id];
+    writeJson(P.ocJson, cfg);
+  } else {
+    const f = path.join(P.agents, id + '.md');
+    if (on) { if (!it) throw new Error('Unbekannter Agent'); fs.mkdirSync(P.agents, { recursive: true }); fs.writeFileSync(f, it.content.replace(/\r?\n/g, '\r\n')); }
+    else for (const g of [f, path.join(P.agentsOff, id + '.md')]) if (fs.existsSync(g)) fs.unlinkSync(g);
+  }
+}
+function setEnabled(id, type, on) {
+  if (type === 'mcp') {
+    const cfg = readJson(P.ocJson, null); const s = cfg && mcpServers(cfg)[id];
+    if (!s) throw new Error('Plugin ist nicht installiert');
+    if (on) delete s.enabled; else s.enabled = false;
+    writeJson(P.ocJson, cfg);
+  } else setAgentEnabled(id, on);
+}
+function createAgent(b) {
+  const id = String(b.name || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, '');
+  if (!id) throw new Error('Name fehlt');
+  if (fs.existsSync(path.join(P.agents, id + '.md')) || fs.existsSync(path.join(P.agentsOff, id + '.md'))) throw new Error('Einen Agenten mit diesem Namen gibt es schon');
+  const desc = String(b.description || '').replace(/\r?\n/g, ' ').trim() || 'Eigener Agent';
+  const mode = b.mode === 'primary' ? 'primary' : 'subagent';
+  const prompt = String(b.prompt || '').trim() || 'Hilf Tim bei seiner Aufgabe. Antworte auf Deutsch.';
+  fs.mkdirSync(P.agents, { recursive: true });
+  fs.writeFileSync(path.join(P.agents, id + '.md'), `---\r\ndescription: ${desc}\r\nmode: ${mode}\r\n---\r\n${prompt.replace(/\r?\n/g, '\r\n')}\r\n`);
+  return id;
+}
+function addCustomMcp(name, target) {
+  const id = String(name || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-'); if (!id) throw new Error('Name fehlt');
+  const t = String(target || '').trim(); if (!t) throw new Error('Adresse oder Befehl fehlt');
+  const cfg = readJson(P.ocJson, null); if (!cfg) throw new Error('Agenten-Einstellungen nicht gefunden');
+  const servers = mcpServers(cfg);
+  if (/^https?:\/\//i.test(t)) servers[id] = { type: 'remote', url: t };
+  else { const parts = t.match(/"[^"]*"|\S+/g).map((s) => s.replace(/^"|"$/g, '')); servers[id] = { type: 'local', command: IS_WIN ? ['cmd', '/c', ...parts] : parts }; }
+  writeJson(P.ocJson, cfg); return id;
+}
+
+// ------------------------------------------------------------------ Projekte
+function safeName(n) { const s = String(n || '').trim(); if (!s || /[\\/:*?"<>|]/.test(s) || s === '.' || s === '..') throw new Error('Ungueltiger Projektname'); return s; }
+async function projectInfo(name) {
+  const dir = path.join(P.projects, name); const info = { name, dir, git: false };
+  let st; try { st = fs.statSync(dir); } catch { return info; }
+  info.modified = st.mtimeMs;
+  if (!fs.existsSync(path.join(dir, '.git'))) return info;
+  info.git = true;
+  const [b, s, r] = await Promise.all([git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']), git(dir, ['status', '--porcelain']), git(dir, ['remote', 'get-url', 'origin'])]);
+  info.branch = b.code === 0 ? b.out.trim() : '';
+  info.changes = s.code === 0 ? s.out.split(/\r?\n/).filter(Boolean).length : 0;
+  info.remote = r.code === 0 ? r.out.trim() : '';
+  if (info.remote) { const a = await git(dir, ['rev-list', '--count', '@{u}..HEAD']); info.ahead = a.code === 0 ? parseInt(a.out.trim(), 10) || 0 : null; }
+  return info;
+}
+async function listProjects() {
+  fs.mkdirSync(P.projects, { recursive: true });
+  const names = fs.readdirSync(P.projects, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name);
+  const list = await Promise.all(names.map(projectInfo));
+  return list.sort((a, b) => (b.modified || 0) - (a.modified || 0));
+}
+const SECRET_RE = /(^|\/)(\.env(\..*)?|id_rsa|id_ed25519|.*\.pem|.*\.pfx|.*\.p12|credentials\.json|secrets?\.json)$/i;
+
+// ------------------------------------------------------------------ Modelle
+const MODELS = [
+  { family: 'qwen', model: 'IQ2_XS', label: 'Qwen3.8-Flash-Next IQ2_XS', note: '~39 GB – schnell, gute Qualität (empfohlen)', recommended: true },
+  { family: 'qwen', model: 'IQ3_S', label: 'Qwen3.8-Flash-Next IQ3_S', note: '~55 GB – beste Qualität, langsamer, braucht fast den ganzen RAM' },
+  { family: 'qwen', model: 'Q2_0', label: 'Qwen3.8-Flash-Next Q2_0', note: '~38 GB – am schnellsten' },
+  { family: 'coder', model: 'IQ1_M', label: 'Qwen3.8-Flash-Next Coder IQ1_M', note: 'stark komprimiert, schwaches Deutsch' },
+];
+function modelList() {
+  const extra = (settings.extraModels || []).filter((e) => !MODELS.some((m) => m.family === e.family && m.model === e.model));
+  return MODELS.concat(extra.map((e) => ({ family: e.family, model: e.model, label: `${e.family} ${e.model}`, note: 'selbst hinzugefügt', custom: true })));
+}
+async function modelStatus(m) {
+  let j = null;
+  if (TOOLS.has.strata) {
+    const r = await strata(['models', 'explain', m.model, '--family', m.family, '--data-dir', P.models, '--output', 'json'], { timeout: 30000 });
+    try { j = JSON.parse(r.out.slice(r.out.indexOf('{'))); } catch { }
+  }
+  return Object.assign({}, m, { installed: !!(j && j.found && j.weights_bytes > 0), gb: j && j.weights_bytes ? Math.round(j.weights_bytes / 1e8) / 10 : 0, folder: j && j.folder || null, active: m.family === settings.family && m.model === settings.model });
+}
+async function deleteModel(m, say) {
+  if (m.family === settings.family && m.model === settings.model) throw new Error('Das aktive Modell kann nicht geloescht werden. Wechsle zuerst auf ein anderes.');
+  const st = await modelStatus(m);
+  if (!st.folder || !st.installed) throw new Error('Modell ist nicht installiert.');
+  const folder = path.resolve(st.folder), base = path.resolve(P.models);
+  if (!folder.toLowerCase().startsWith(base.toLowerCase() + path.sep)) throw new Error('Modellordner liegt nicht im Modellordner - aus Sicherheitsgruenden nicht geloescht: ' + folder);
+  say(`Loesche ${folder} (${st.gb} GB) ...`); fs.rmSync(folder, { recursive: true, force: true });
+}
+async function useModel(family, model, say) {
+  settings.family = family; settings.model = model; saveSettings();
+  broadcast({ type: 'info-changed' });
+  await strataStop(say);
+  await strataStart(say);
+  broadcast({ type: 'models-changed' });
+}
+
+// ------------------------------------------------------------------ Updates
+async function versions() {
+  const [ocv, ocl, sc] = await Promise.all([
+    TOOLS.has.opencode ? run(TOOLS.opencode, ['--version'], { timeout: 20000 }) : { out: '' },
+    run(TOOLS.npm, ['view', 'opencode-ai', 'version'], { timeout: 30000 }),
+    TOOLS.has.strata ? strata(['update', '--check'], { timeout: 60000 }) : { out: 'nicht installiert' },
+  ]);
+  const ver = (s) => (/(\d+\.\d+\.\d+)/.exec(s || '') || [])[1] || null;
+  return { app: VERSION, opencode: { installed: ver(ocv.out), latest: ver(ocl.out) }, strata: { text: sc.out.trim().split(/\r?\n/).slice(-6).join('\n') } };
+}
+async function updateAgents(say) {
+  let n = 0;
+  for (const it of catalog().filter((x) => x.type === 'agent')) { const f = agentFile(it.id); if (!fs.existsSync(f)) continue; fs.writeFileSync(f, it.content.replace(/\r?\n/g, '\r\n')); n++; }
+  say(`${n} Agenten auf den neuesten Stand gebracht.`);
+}
+async function updatePlugins(say) {
+  const npx = path.join(P.cache, 'npm', '_npx');
+  if (fs.existsSync(npx)) { fs.rmSync(npx, { recursive: true, force: true }); say('Plugin-Zwischenspeicher geleert - Plugins laden beim Start ihre neueste Version.'); }
+  else say('Plugins sind aktuell (Online-Plugins aktualisieren sich selbst).');
+}
+async function updateOpencode(say) {
+  say('Aktualisiere OpenCode ...'); await ocStop();
+  const r = await run(TOOLS.npm, ['install', '-g', 'opencode-ai@latest'], { onLine: say, timeout: 900000 });
+  if (r.code !== 0) say('OpenCode-Update fehlgeschlagen - die alte Version bleibt.');
+  refreshTools();
+}
+async function updateStrata(say) {
+  const wasUp = strataState.up;
+  say('Aktualisiere Strata ...'); await strataStop(say);
+  const r = await strata(['update'], { onLine: say, timeout: 1800000 });
+  if (r.code !== 0) say('Strata-Update meldet einen Fehler - siehe oben.');
+  if (wasUp) await strataStart(say);
+}
+
+// ------------------------------------------------------------------ Selbst-Update (GitHub-Releases)
+function newer(a, b) {
+  const pa = String(a || '').split(/[.-]/).map((x) => parseInt(x, 10) || 0), pb = String(b || '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  if (b === 'dev') return false;
+  for (let i = 0; i < 3; i++) { if ((pa[i] || 0) > (pb[i] || 0)) return true; if ((pa[i] || 0) < (pb[i] || 0)) return false; }
+  return false;
+}
+let updateInfo = null, updateCheckedAt = 0;
+async function checkUpdate(force) {
+  if (!force && updateInfo && Date.now() - updateCheckedAt < 3 * 3600e3) return updateInfo;
+  const rel = await getJson(process.env.CC_RELEASE_API || `https://api.github.com/repos/${REPO}/releases/latest`);
+  const latest = String(rel.tag_name || '').replace(/^v/i, '');
+  const asset = (rel.assets || []).find((a) => /setup.*\.exe$/i.test(a.name));
+  updateInfo = { current: VERSION, latest: latest || null, available: !!(asset && latest && newer(latest, VERSION)), notes: rel.body || '', name: asset && asset.name, url: asset && asset.browser_download_url, size: asset && asset.size, page: rel.html_url || `https://github.com/${REPO}/releases`, published: rel.published_at };
+  updateCheckedAt = Date.now();
+  if (updateInfo.available) broadcast({ type: 'update', info: updateInfo });
+  return updateInfo;
+}
+function selfUpdate(say) {
+  return (async () => {
+    const u = await checkUpdate(true);
+    if (!u.available) throw new Error('Kein neueres Update gefunden (aktuell ' + VERSION + ').');
+    const file = path.join(P.temp, u.name.replace(/[^\w.\-]/g, '_'));
+    say(`Lade ${u.name} (${Math.round((u.size || 0) / 1e5) / 10} MB) ...`);
+    await download(u.url, file, say);
+    say('Starte das Update - die Oberflaeche ist gleich wieder da. Strata laeuft weiter.');
+    broadcast({ type: 'self-update', from: VERSION, to: u.latest });
+    setTimeout(async () => {
+      // das Setup mit der normalen Windows-Umgebung starten (nicht mit der umgeleiteten), es wartet bis dieser Server beendet ist
+      const child = spawn(file, ['/update', ROOT], { cwd: P.temp, env: process.env, detached: true, stdio: 'ignore', windowsHide: false });
+      child.unref();
+      await Promise.all([...children].map(killTree));
+      await ocStop();
+      log('Beende mich fuer das Update auf ' + u.latest);
+      setTimeout(() => process.exit(0), 300);
+    }, 800);
+  })();
+}
+setTimeout(() => checkUpdate().catch(() => { }), 8000);
+setInterval(() => checkUpdate().catch(() => { }), 3 * 3600e3);
+
+// ------------------------------------------------------------------ Live-Kanal
+const clients = new Set();
+function broadcast(obj) { const s = 'data: ' + JSON.stringify(obj) + '\n\n'; for (const c of clients) { try { c.write(s); } catch { } } }
+async function tick() {
+  if (clients.size === 0) return;
+  const r = await strataFetch('/status');
+  const s = r && r.json;
+  strataState = s && r.status === 200 ? Object.assign({ up: true }, s) : { up: false, busy: false, auth: !!(r && r.status === 401) };
+  strataState.starting = !!runningJob('Strata starten') || !!runningJob('Modell');
+  strataState.stopping = !!runningJob('Strata beenden');
+  broadcast({ type: 'strata', s: strataState });
+}
+setInterval(() => { tick().catch(() => { }); }, 250);
+
+// ------------------------------------------------------------------ HTTP
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+function send(res, code, obj) { const b = Buffer.from(JSON.stringify(obj)); res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'content-length': b.length, 'cache-control': 'no-store' }); res.end(b); }
+function body(req) { return new Promise((resolve) => { let b = ''; req.on('data', (d) => { b += d; if (b.length > 1e6) req.destroy(); }); req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch { resolve({}); } }); }); }
+function b64url(s) { return Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+const jobStart = (title, fn) => ({ job: startJob(title, fn).id });
+
+const routes = {
+  'GET /api/ping': async () => ({ ok: true, app: 'strata-suite', version: VERSION }),
+  'GET /api/info': async () => ({ root: ROOT, version: VERSION, settings, tools: TOOLS.has, opencodeUrl: `http://127.0.0.1:${settings.opencodePort}`, strataUrl: `http://127.0.0.1:${settings.strataPort}`, ocUp: ocReady }),
+  'GET /api/jobs': async () => [...jobs.values()].slice(-25).map(jobView),
+  // Einrichtung
+  'GET /api/setup': async () => ({ steps: setupState(), running: !!runningJob('Einrichtung'), setupDone: settings.setupDone, wizardDone: settings.wizardDone, gh: await ghWho().catch(() => null), ghLogin, model: settings.model ? settings.family + ' ' + settings.model : null }),
+  'POST /api/setup/run': async () => ({ job: runSetup().id }),
+  'POST /api/setup/finish': async () => { settings.wizardDone = true; saveSettings(); return { ok: true }; },
+  'POST /api/github/login': async () => startGhLogin(),
+  'GET /api/github/login': async () => ghLogin,
+  // Strata
+  'POST /api/strata/start': async () => { if (runningJob('Strata')) throw new Error('Strata wird gerade schon gestartet/beendet.'); return jobStart('Strata starten', strataStart); },
+  'POST /api/strata/stop': async () => jobStart('Strata beenden', strataStop),
+  'GET /api/network': async () => ({ access: settings.access, port: settings.strataPort, key: strataState.up ? (strataKey || await readStrataKey()) : strataKey, addresses: lanAddresses(), up: strataState.up }),
+  'POST /api/network/access': async (b) => {
+    settings.access = b.access === 'local' ? 'local' : 'lan'; saveSettings();
+    return strataState.up ? jobStart('Strata starten (neuer Zugriff)', async (say) => { await strataStop(say); await strataStart(say); }) : { ok: true };
+  },
+  // Projekte
+  'GET /api/projects': async () => listProjects(),
+  'POST /api/projects/new': async (b) => {
+    const name = safeName(b.name); const dir = path.join(P.projects, name);
+    if (fs.existsSync(dir)) throw new Error('Gibt es schon');
+    fs.mkdirSync(dir, { recursive: true }); await git(dir, ['init', '-q']); return projectInfo(name);
+  },
+  'POST /api/projects/open': async (b) => {
+    const name = safeName(b.name); const dir = path.join(P.projects, name);
+    if (!fs.existsSync(dir)) throw new Error('Projekt nicht gefunden');
+    if (!ocReady) throw new Error('Der Agent startet noch – einen Moment.');
+    const qs = '?directory=' + encodeURIComponent(dir);
+    let sid = b.session;
+    if (!sid && !b.fresh) {
+      const list = await ocRequest('GET', '/session' + qs);
+      const sessions = (Array.isArray(list.json) ? list.json : []).filter((s) => !s.parentID).sort((x, y) => ((y.time && y.time.updated) || 0) - ((x.time && x.time.updated) || 0));
+      if (sessions.length) sid = sessions[0].id;
+    }
+    let directory = dir;
+    if (!sid) {
+      const c = await ocRequest('POST', '/session' + qs, { title: name + ' – ' + new Date().toLocaleString('de-DE') });
+      if (!c.json || !c.json.id) throw new Error('Sitzung konnte nicht angelegt werden: ' + (c.text || c.error || ''));
+      sid = c.json.id; directory = c.json.directory || dir;
+    } else { const g = await ocRequest('GET', `/session/${encodeURIComponent(sid)}${qs}`); if (g.json && g.json.directory) directory = g.json.directory; }
+    return { url: `http://127.0.0.1:${settings.opencodePort}/${b64url(directory)}/session/${sid}`, session: sid, directory };
+  },
+  'POST /api/projects/sessions': async (b) => {
+    if (!ocReady) return [];
+    const qs = '?directory=' + encodeURIComponent(path.join(P.projects, safeName(b.name)));
+    const [list, status] = await Promise.all([ocRequest('GET', '/session' + qs), ocRequest('GET', '/session/status' + qs)]);
+    const st = status.json || {};
+    return (Array.isArray(list.json) ? list.json : []).filter((s) => !s.parentID)
+      .map((s) => ({ id: s.id, title: s.title, updated: s.time && s.time.updated, busy: !!(st[s.id] && st[s.id].type && st[s.id].type !== 'idle') }))
+      .sort((x, y) => (y.updated || 0) - (x.updated || 0));
+  },
+  'POST /api/projects/explorer': async (b) => { const dir = b.root ? ROOT : path.join(P.projects, safeName(b.name)); if (IS_WIN) spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref(); return { ok: true }; },
+  'POST /api/projects/upload-check': async (b) => {
+    const info = await projectInfo(safeName(b.name));
+    if (!info.git) await git(info.dir, ['init', '-q']);
+    const s = await git(info.dir, ['status', '--porcelain', '-uall']);
+    const files = s.out.split(/\r?\n/).filter(Boolean).map((l) => l.slice(3).replace(/^"|"$/g, ''));
+    const who = await ghWho();
+    return Object.assign(info, { files: files.slice(0, 200), fileCount: files.length, secrets: files.filter((f) => SECRET_RE.test(f.replace(/\\/g, '/'))), login: who && who.login });
+  },
+  'POST /api/projects/upload': async (b) => {
+    const name = safeName(b.name);
+    return jobStart('Hochladen: ' + name, async (say) => {
+      const dir = path.join(P.projects, name);
+      if (!fs.existsSync(path.join(dir, '.git'))) await git(dir, ['init', '-q']);
+      await git(dir, ['add', '-A'], { onLine: say });
+      const staged = await git(dir, ['diff', '--cached', '--name-only']);
+      const bad = staged.out.split(/\r?\n/).filter((f) => f && SECRET_RE.test(f));
+      if (bad.length) { await git(dir, ['reset', '-q']); throw new Error('Moegliche Geheimnisse gefunden, nichts hochgeladen: ' + bad.join(', ')); }
+      if (staged.out.trim()) { const c = await git(dir, ['commit', '-m', String(b.message || 'Update').slice(0, 500)], { onLine: say }); if (c.code !== 0) throw new Error('Commit fehlgeschlagen'); }
+      else say('Keine neuen Aenderungen zum Committen.');
+      const remote = await git(dir, ['remote', 'get-url', 'origin']);
+      if (remote.code !== 0) {
+        const repo = String(b.repoName || name).trim().replace(/\s+/g, '-');
+        say(`Lege neues GitHub-Repo "${repo}" an (${b.public ? 'oeffentlich' : 'privat'}) ...`);
+        const r = await gh(['repo', 'create', repo, b.public ? '--public' : '--private', '--source', dir, '--remote', 'origin', '--push'], { cwd: dir, onLine: say });
+        if (r.code !== 0) throw new Error('Repo konnte nicht angelegt werden.');
+      } else {
+        say('Lade hoch nach ' + remote.out.trim() + ' ...');
+        const r = await git(dir, ['push', '-u', 'origin', 'HEAD'], { onLine: say });
+        if (r.code !== 0) throw new Error('Hochladen fehlgeschlagen (siehe oben).');
+      }
+      broadcast({ type: 'projects-changed' });
+    });
+  },
+  // GitHub
+  'GET /api/github/repos': async () => {
+    const who = await ghWho();
+    if (!who) return { login: null, repos: [], error: 'Nicht bei GitHub angemeldet.', needLogin: true };
+    const r = await gh(['repo', 'list', '--limit', '300', '--json', 'name,nameWithOwner,description,isPrivate,updatedAt,url']);
+    if (r.code !== 0) return { login: who.login, repos: [], error: r.out.trim() };
+    return { login: who.login, repos: JSON.parse(r.out).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')) };
+  },
+  'POST /api/github/clone': async (b) => {
+    const repo = String(b.repo || ''); if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Ungueltiger Repo-Name');
+    return jobStart('Herunterladen: ' + repo, async (say) => { const r = await gh(['repo', 'clone', repo], { cwd: P.projects, onLine: say }); if (r.code !== 0) throw new Error('Klonen fehlgeschlagen.'); broadcast({ type: 'projects-changed' }); });
+  },
+  // Agenten & Plugins
+  'GET /api/agents': async () => {
+    if (!ocReady) return { agents: [], mcp: {} };
+    const qs = '?directory=' + encodeURIComponent(P.projects);
+    const [a, m] = await Promise.all([ocRequest('GET', '/agent' + qs), ocRequest('GET', '/mcp' + qs)]);
+    const agents = (Array.isArray(a.json) ? a.json : []).filter((x) => !x.hidden && !['compaction', 'summary', 'title'].includes(x.name)).map((x) => ({ name: x.name, mode: x.mode, description: x.description || '' }));
+    return { agents, mcp: m.json || {} };
+  },
+  'GET /api/catalog': async () => catalogView(),
+  'POST /api/catalog/set': async (b) => { setInstalled(String(b.id), String(b.type), !!b.on); return jobStart((b.on ? 'Installiere ' : 'Entferne ') + b.id, async (say) => { if (oc) await ocRestart(say); broadcast({ type: 'catalog-changed' }); }); },
+  'POST /api/catalog/enable': async (b) => { setEnabled(String(b.id), String(b.type), !!b.on); return jobStart((b.on ? 'Einschalten: ' : 'Ausschalten: ') + b.id, async (say) => { if (oc) await ocRestart(say); broadcast({ type: 'catalog-changed' }); }); },
+  'POST /api/catalog/agent': async (b) => { const id = createAgent(b); return jobStart('Neuer Agent: ' + id, async (say) => { if (oc) await ocRestart(say); broadcast({ type: 'catalog-changed' }); }); },
+  'POST /api/catalog/custom': async (b) => { const id = addCustomMcp(b.name, b.target); return jobStart('Neues Plugin: ' + id, async (say) => { if (oc) await ocRestart(say); broadcast({ type: 'catalog-changed' }); }); },
+  // Modelle
+  'GET /api/models': async () => Promise.all(modelList().map(modelStatus)),
+  'POST /api/models/add': async (b) => {
+    const family = String(b.family || '').trim().toLowerCase(), model = String(b.model || '').trim();
+    if (!/^[a-z0-9.\-_]+$/.test(family) || !/^[A-Za-z0-9.\-_]+$/.test(model)) throw new Error('Familie und Groesse angeben, z. B. qwen und IQ2_XS');
+    settings.extraModels = (settings.extraModels || []).filter((e) => !(e.family === family && e.model === model)).concat([{ family, model }]); saveSettings();
+    return { ok: true };
+  },
+  'POST /api/models/delete': async (b) => {
+    const m = modelList().find((x) => x.family === b.family && x.model === b.model); if (!m) throw new Error('Unbekanntes Modell');
+    return jobStart('Modell loeschen: ' + m.label, async (say) => {
+      await deleteModel(m, say);
+      if (m.custom) { settings.extraModels = (settings.extraModels || []).filter((e) => !(e.family === m.family && e.model === m.model)); saveSettings(); }
+      broadcast({ type: 'models-changed' });
+    });
+  },
+  'POST /api/model': async (b) => {
+    const m = modelList().find((x) => x.family === b.family && x.model === b.model); if (!m) throw new Error('Unbekanntes Modell');
+    if (runningJob('Modell') || runningJob('Strata')) throw new Error('Strata wird gerade gestartet/beendet – bitte kurz warten.');
+    return jobStart('Modell: ' + m.label, (say) => useModel(m.family, m.model, say));
+  },
+  // Updates & Dienste
+  'GET /api/versions': async () => versions(),
+  'POST /api/update': async (b) => {
+    const what = b.what || 'addons';
+    const title = { all: 'Alles aktualisieren', strata: 'Strata aktualisieren', opencode: 'OpenCode aktualisieren' }[what] || 'Agenten & Plugins aktualisieren';
+    return jobStart(title, async (say) => {
+      await updateAgents(say); await updatePlugins(say);
+      if (what === 'opencode' || what === 'all') await updateOpencode(say);
+      if (what === 'strata' || what === 'all') await updateStrata(say);
+      await ocRestart(say); broadcast({ type: 'catalog-changed' });
+    });
+  },
+  'POST /api/agent/restart': async () => jobStart('Agent neu laden', ocRestart),
+  'GET /api/update/check': async (q) => { try { return await checkUpdate(q.force === '1'); } catch (e) { return { current: VERSION, available: false, error: 'Update-Pruefung fehlgeschlagen: ' + e.message }; } },
+  'POST /api/update/self': async () => { if (!IS_WIN) throw new Error('Nur unter Windows'); return jobStart('Strata Suite aktualisieren', selfUpdate); },
+  'POST /api/shutdown': async () => {
+    log('Herunterfahren angefordert');
+    setTimeout(async () => {
+      broadcast({ type: 'shutdown', step: 'Breche laufende Vorgaenge ab ...' });
+      await Promise.all([...children].map(killTree)); children.clear();
+      broadcast({ type: 'shutdown', step: 'Beende die Agenten und Plugins ...' }); await ocStop();
+      broadcast({ type: 'shutdown', step: 'Beende Strata ...' });
+      if (TOOLS.has.strata) await strata(['launch', '--stop'], { timeout: 90000, noTrack: true });
+      broadcast({ type: 'shutdown', step: 'Beende die Oberflaeche ...' });
+      broadcast({ type: 'shutdown', step: 'done' }); setTimeout(() => process.exit(0), 400);
+    }, 100);
+    return { ok: true };
+  },
+};
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (req.method !== 'GET') { const o = req.headers.origin; if (o && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(o)) { res.writeHead(403); return res.end(); } }
+  if (url.pathname === '/api/live') {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+    res.write('retry: 1000\n\n'); clients.add(res);
+    res.write('data: ' + JSON.stringify({ type: 'oc', up: ocReady }) + '\n\n');
+    req.on('close', () => clients.delete(res));
+    return;
+  }
+  const h = routes[req.method + ' ' + url.pathname];
+  if (h) {
+    try { send(res, 200, await h(req.method === 'POST' ? await body(req) : Object.fromEntries(url.searchParams))); }
+    catch (e) { log('Fehler', url.pathname, e && e.stack || e); send(res, 400, { error: String(e && e.message || e) }); }
+    return;
+  }
+  const p = url.pathname === '/' ? '/index.html' : url.pathname;
+  const file = path.join(PUBLIC, path.normalize(p).replace(/^([\\/])+/, ''));
+  if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('Nicht gefunden'); }
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+  fs.createReadStream(file).pipe(res);
+});
+server.on('error', (e) => { log('Server-Fehler:', e.message); process.exit(1); });
+server.listen(settings.port, '127.0.0.1', async () => {
+  // Reste alter Update-Setups wegraeumen
+  try { for (const f of fs.readdirSync(P.temp)) if (/setup.*\.exe$/i.test(f)) { try { fs.unlinkSync(path.join(P.temp, f)); } catch { } } } catch { }
+  log(`Strata Suite ${VERSION} laeuft auf http://127.0.0.1:${settings.port}  (Ordner ${ROOT})`);
+  if (!settings.setupDone) { runSetup(); return; }      // Ersteinrichtung startet von selbst
+  if (TOOLS.has.opencode) startJob('Agent starten', ocStart);
+  if (TOOLS.has.strata) readStrataKey().catch(() => { });
+});
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { await ocStop(); process.exit(0); });

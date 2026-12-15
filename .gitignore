@@ -1,0 +1,6 @@
+build/tmp/
+dist/
+app/control-center/settings.json
+app/control-center/*.log
+app/control-center/version.txt
+node_modules/

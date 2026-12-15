@@ -1,0 +1,560 @@
+'use strict';
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => n == null ? '–' : Number(n).toLocaleString('de-DE');
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('Fehler ' + r.status));
+  return j;
+}
+function toast(msg, bad) {
+  const id = 'toast' + Date.now();
+  renderJob({ id, title: msg, state: bad ? 'failed' : 'done', lines: [] });
+  setTimeout(() => dismiss(id), 5000);
+}
+
+const state = { info: null, projects: [], current: null, sessions: [], ocUp: false, view: 'chat', catFilter: 'all', strata: { up: false } };
+
+// ------------------------------------------------------------------ Tabs
+$$('#tabs button').forEach((b) => b.onclick = () => showView(b.dataset.view));
+function showView(v) {
+  state.view = v;
+  $$('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+  $$('.view').forEach((s) => s.classList.toggle('on', s.id === 'view-' + v));
+  if (v === 'github') loadRepos();
+  if (v === 'catalog') { loadCatalog(); loadAgents(); }
+  if (v === 'models') loadModels();
+  if (v === 'settings') { loadJobs(); loadVersions(); loadNetwork(); checkSuiteUpdate(false); }
+  if (v === 'setup') loadSetup();
+}
+
+// ------------------------------------------------------------------ Tempo-Anzeige
+const spark = []; const SPARK_N = 120;
+let lastPhase = '';
+function onStrata(s) {
+  state.strata = s;
+  const busy = !!s.busy;
+  const tps = busy && s.tokens_per_s != null ? s.tokens_per_s : 0;
+  spark.push(tps); if (spark.length > SPARK_N) spark.shift();
+  $('#mTps').textContent = busy ? (tps ? tps.toFixed(1) : '…') : '0';
+  $('#mPhase').textContent = s.starting ? 'startet …' : !s.up ? (s.auth ? 'kein Zugriff (API-Key)' : 'Strata aus') : busy ? phaseDe(s.phase, s.tool) : (s.queued ? `${s.queued} wartend` : 'bereit');
+  if (busy) {
+    $('#mGen').textContent = fmt(s.generated) + (s.max_tokens ? ' / ' + fmt(s.max_tokens) : '');
+    $('#mPrompt').textContent = fmt(s.prompt_tokens);
+    $('#mMean').textContent = s.tokens_per_s_mean != null ? s.tokens_per_s_mean.toFixed(1) + ' T/s' : '–';
+    $('#mElapsed').textContent = s.elapsed_s != null ? s.elapsed_s.toFixed(0) + ' s' : '–';
+  }
+  drawSpark();
+  renderStatusChips();
+  renderStrataButton();
+}
+function renderStrataButton() {
+  const s = state.strata, b = $('#btnStrata'), st = state.info && state.info.settings;
+  if (!state.info || !state.info.tools.strata) { b.className = 'btn strata-btn wait'; b.disabled = true; b.textContent = 'Strata wird eingerichtet …'; return; }
+  if (s.starting) { b.className = 'btn strata-btn wait'; b.disabled = true; b.innerHTML = '<span class="spinner" style="display:inline-block;vertical-align:-2px"></span>&nbsp; Strata startet …'; return; }
+  if (s.stopping) { b.className = 'btn strata-btn wait'; b.disabled = true; b.textContent = 'Strata wird beendet …'; return; }
+  if (s.up) { b.className = 'btn strata-btn stop'; b.disabled = false; b.textContent = '■ Strata beenden'; return; }
+  b.className = 'btn strata-btn start'; b.disabled = false;
+  b.textContent = st && st.model ? '▶ Strata starten' : '▶ Modell wählen & starten';
+}
+$('#btnStrata').onclick = async () => {
+  const s = state.strata, st = state.info && state.info.settings;
+  if (!st || !st.model) return showView('models');
+  if (s.up) {
+    if (s.busy) { const v = await dialog('<h2>Strata beenden?</h2><p class="muted">Der Agent arbeitet gerade – die Aufgabe wird abgebrochen.</p>', [['Abbrechen', ''], ['Beenden', 'ok', 'danger']]); if (v !== 'ok') return; }
+    api('/api/strata/stop', {}).catch((e) => toast(e.message, true));
+  } else api('/api/strata/start', {}).catch((e) => toast(e.message, true));
+};
+function phaseDe(p, tool) {
+  if (!p) return 'arbeitet';
+  const m = { 'reading the prompt': 'liest den Auftrag', 'writing': 'schreibt', 'thinking': 'denkt nach', 'generating': 'schreibt', 'saving the session': 'speichert' };
+  for (const k of Object.keys(m)) if (p.toLowerCase().includes(k)) return m[k] + (tool ? ' · ' + tool : '');
+  return p + (tool ? ' · ' + tool : '');
+}
+function drawSpark() {
+  const c = $('#mSpark'); const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const max = Math.max(10, ...spark) * 1.15;
+  const x = (i) => w - (spark.length - 1 - i) * (w / (SPARK_N - 1));
+  const y = (v) => h - 2 - (v / max) * (h - 6);
+  g.strokeStyle = '#2a2e3a'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, h - 1.5); g.lineTo(w, h - 1.5); g.stroke();
+  if (spark.length < 2) return;
+  const grad = g.createLinearGradient(0, 0, 0, h); grad.addColorStop(0, 'rgba(139,123,255,.45)'); grad.addColorStop(1, 'rgba(54,209,196,0)');
+  g.beginPath(); g.moveTo(x(0), h);
+  spark.forEach((v, i) => g.lineTo(x(i), y(v)));
+  g.lineTo(x(spark.length - 1), h); g.closePath(); g.fillStyle = grad; g.fill();
+  g.beginPath(); spark.forEach((v, i) => i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)));
+  g.strokeStyle = '#9d8fff'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+}
+window.addEventListener('resize', drawSpark);
+
+function renderStatusChips() {
+  const s = state.strata; const st = state.info && state.info.settings;
+  const strataDot = !s.up ? 'bad' : s.busy ? 'busy' : 'ok';
+  $('#statusChips').innerHTML =
+    `<span class="chip" title="KI-Engine"><span class="dot ${strataDot}"></span>Strata ${s.up ? (s.busy ? 'arbeitet' : 'bereit') : 'aus'}</span>` +
+    `<span class="chip" title="Aktives Modell">🧠 ${esc(st && st.model ? st.family + ' ' + st.model : 'kein Modell')}</span>` +
+    `<span class="chip" title="Agenten-Server (OpenCode)"><span class="dot ${state.ocUp ? 'ok' : 'warn'}"></span>Agent ${state.ocUp ? 'bereit' : 'startet …'}</span>`;
+}
+
+// ------------------------------------------------------------------ Live-Kanal
+function connectLive() {
+  const es = new EventSource('/api/live');
+  es.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === 'strata') onStrata(m.s);
+    else if (m.type === 'oc') { const was = state.ocUp; state.ocUp = m.up; renderStatusChips(); if (m.up && !was) { loadAgents(); refreshSessions(); } }
+    else if (m.type === 'job') { renderJob(m.job); if (m.job.state !== 'running') { loadInfo(); if (m.job.title === 'Einrichtung') loadSetup(); } if (m.job.title === 'Einrichtung') setupLastLine(m.job); }
+    else if (m.type === 'setup') { renderSetupSteps(m.steps); if (m.done) loadInfo(); }
+    else if (m.type === 'gh-login') { state.ghLogin = m.s; renderGh(); if (m.s.state === 'done') { repoCache = null; loadSetup(); } }
+    else if (m.type === 'info-changed') loadInfo();
+    else if (m.type === 'network-changed') { if (state.view === 'settings') loadNetwork(); }
+    else if (m.type === 'projects-changed') { loadProjects().then(() => { if (state.view === 'github') renderRepos(); }); }
+    else if (m.type === 'catalog-changed') { loadCatalog(); loadAgents(); }
+    else if (m.type === 'models-changed') { loadInfo(); if (state.view === 'models') loadModels(); }
+    else if (m.type === 'shutdown') onShutdownStep(m.step);
+    else if (m.type === 'update') { state.update = m.info; renderUpdate(); }
+    else if (m.type === 'self-update') onSelfUpdate(m.from, m.to);
+  };
+  es.onerror = () => { if (shuttingDown) es.close(); };
+}
+
+// ------------------------------------------------------------------ Hintergrund-Jobs
+const jobEls = new Map();
+function renderJob(j) {
+  let el = jobEls.get(j.id);
+  if (!el) {
+    el = document.createElement('div'); el.className = 'job';
+    el.innerHTML = '<div class="row"><span class="ic"></span><b></b><button class="tg" title="Protokoll">▾</button><button class="x" title="Schließen">✕</button></div><div class="last"></div><pre></pre>';
+    el.querySelector('.tg').onclick = () => el.classList.toggle('open');
+    el.querySelector('.x').onclick = () => dismiss(j.id);
+    $('#jobs').prepend(el); jobEls.set(j.id, el);
+  }
+  el.classList.toggle('failed', j.state === 'failed'); el.classList.toggle('done', j.state === 'done');
+  el.querySelector('.ic').innerHTML = j.state === 'running' ? '<div class="spinner"></div>' : j.state === 'done' ? '✅' : '⚠️';
+  el.querySelector('b').textContent = j.title;
+  const last = (j.lines || []).filter(Boolean).slice(-1)[0] || '';
+  el.querySelector('.last').textContent = last;
+  const pre = el.querySelector('pre'); const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+  pre.textContent = (j.lines || []).join('\n'); if (atBottom) pre.scrollTop = pre.scrollHeight;
+  if (j.state === 'failed') el.classList.add('open');
+  if (j.state === 'done' && !j.id.startsWith('toast')) setTimeout(() => dismiss(j.id), 8000);
+}
+function dismiss(id) { const el = jobEls.get(id); if (el) { el.remove(); jobEls.delete(id); } }
+async function loadJobs() {
+  const jobs = await api('/api/jobs').catch(() => []);
+  $('#jobHistory').innerHTML = jobs.slice().reverse().map((j) => `<div>${j.state === 'done' ? '✅' : j.state === 'failed' ? '⚠️' : '⏳'} ${esc(j.title)} <span>${new Date(j.started).toLocaleTimeString('de-DE')}</span></div>`).join('') || '<span class="muted">Noch nichts.</span>';
+}
+
+// ------------------------------------------------------------------ Dialog-Helfer
+function dialog(html, buttons) {
+  return new Promise((resolve) => {
+    $('#dlgBody').innerHTML = html;
+    $('#dlgActions').innerHTML = '';
+    for (const [label, val, cls] of buttons) {
+      const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = label; b.value = val;
+      $('#dlgActions').append(b);
+    }
+    const d = $('#dlg');
+    d.onclose = () => resolve(d.returnValue);
+    d.returnValue = ''; d.showModal();
+    const first = d.querySelector('input,textarea'); if (first) first.focus();
+  });
+}
+
+// ------------------------------------------------------------------ Projekte
+async function loadProjects() {
+  try { state.projects = await api('/api/projects'); } catch (e) { $('#projectList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  renderProjects();
+}
+function renderProjects() {
+  const f = $('#projectFilter').value.trim().toLowerCase();
+  const list = state.projects.filter((p) => !f || p.name.toLowerCase().includes(f));
+  $('#projectList').innerHTML = list.map((p) => {
+    const badges = [];
+    if (!p.git) badges.push('<span class="badge">kein Git</span>');
+    else {
+      if (p.branch) badges.push(`<span class="badge">⎇ ${esc(p.branch)}</span>`);
+      if (p.changes) badges.push(`<span class="badge warn">${p.changes} Änderung${p.changes > 1 ? 'en' : ''}</span>`);
+      if (!p.remote) badges.push('<span class="badge info">nur lokal</span>');
+      else if (p.ahead > 0) badges.push(`<span class="badge warn">${p.ahead} nicht hochgeladen</span>`);
+      else if (p.ahead === 0 && !p.changes) badges.push('<span class="badge ok">auf GitHub</span>');
+    }
+    return `<div class="proj ${state.current === p.name ? 'on' : ''}" data-name="${esc(p.name)}"><b>${esc(p.name)}</b><div class="meta">${badges.join('')}</div></div>`;
+  }).join('') || `<div class="empty">${state.projects.length ? 'Nichts gefunden.' : 'Noch keine Projekte. Lege eins an oder hol dir eins von GitHub.'}</div>`;
+  $$('#projectList .proj').forEach((el) => el.onclick = () => openProject(el.dataset.name));
+}
+$('#projectFilter').oninput = renderProjects;
+
+async function openProject(name, opts = {}) {
+  showView('chat');
+  state.current = name; renderProjects();
+  $('#chatProject').textContent = name;
+  $('#chatInfo').textContent = 'öffne …';
+  ['#sessionSelect', '#btnNewSession', '#btnUpload', '#btnExplorer', '#btnPopout'].forEach((s) => $(s).disabled = false);
+  try {
+    const r = await api('/api/projects/open', { name, session: opts.session, fresh: !!opts.fresh });
+    state.chatUrl = r.url; state.session = r.session;
+    const fr = $('#chatFrame'); fr.hidden = false; $('#chatPlaceholder').hidden = true;
+    if (fr.src !== r.url) fr.src = r.url;
+    const p = state.projects.find((x) => x.name === name);
+    $('#chatInfo').textContent = p && p.branch ? '⎇ ' + p.branch : '';
+    refreshSessions();
+  } catch (e) {
+    $('#chatInfo').textContent = '';
+    $('#chatFrame').hidden = true; $('#chatPlaceholder').hidden = false;
+    $('#chatPlaceholder').innerHTML = `<h2>Noch nicht bereit</h2><p>${esc(e.message)}</p><p class="hint">Der Agent startet gerade – das kann beim ersten Laden des Modells 1–3 Minuten dauern. Klick danach nochmal auf das Projekt.</p>`;
+  }
+}
+async function refreshSessions() {
+  if (!state.current || !state.ocUp) return;
+  const list = await api('/api/projects/sessions', { name: state.current }).catch(() => []);
+  state.sessions = list;
+  $('#sessionSelect').innerHTML = list.map((s) => `<option value="${esc(s.id)}" ${s.id === state.session ? 'selected' : ''}>${s.busy ? '● ' : ''}${esc(s.title || s.id)}</option>`).join('');
+}
+$('#sessionSelect').onchange = (e) => openProject(state.current, { session: e.target.value });
+$('#btnNewSession').onclick = () => openProject(state.current, { fresh: true });
+$('#btnExplorer').onclick = () => api('/api/projects/explorer', { name: state.current }).catch((e) => toast(e.message, true));
+$('#btnPopout').onclick = () => state.chatUrl && window.open(state.chatUrl, '_blank');
+$('#btnUpload').onclick = () => uploadProject(state.current);
+setInterval(() => { if (state.view === 'chat') refreshSessions(); }, 5000);
+
+$('#btnNewProject').onclick = async () => {
+  const v = await dialog('<h2>Neues Projekt</h2><label>Projektname<input id="npName" placeholder="z. B. Ascandir---Mein-Tool"></label><p class="muted">Es wird ein Ordner in „Projekte“ angelegt und Git eingerichtet.</p>',
+    [['Abbrechen', ''], ['Anlegen', 'ok', 'primary']]);
+  if (v !== 'ok') return;
+  const name = $('#npName').value.trim(); if (!name) return;
+  try { await api('/api/projects/new', { name }); await loadProjects(); openProject(name); } catch (e) { toast(e.message, true); }
+};
+
+async function uploadProject(name) {
+  let c;
+  try { c = await api('/api/projects/upload-check', { name }); } catch (e) { return toast(e.message, true); }
+  const isNew = !c.remote;
+  const files = c.files.length ? `<div class="filelist">${c.files.map(esc).join('<br>')}${c.fileCount > c.files.length ? '<br>…' : ''}</div>` : '<p class="muted">Keine neuen Änderungen – es wird nur hochgeladen, was schon committet ist.</p>';
+  const secrets = c.secrets.length ? `<div class="alert">⚠ Diese Dateien sehen nach Passwörtern/Schlüsseln aus und werden <b>nicht</b> hochgeladen, solange sie dabei sind: ${c.secrets.map(esc).join(', ')}<br>Füge sie zur .gitignore hinzu.</div>` : '';
+  const target = isNew
+    ? `<label>Neues GitHub-Repo (Konto ${esc(c.login || '?')})<input id="upRepo" value="${esc(name)}"></label>
+       <div class="radio-row"><label><input type="radio" name="vis" value="private" checked> privat</label><label><input type="radio" name="vis" value="public"> öffentlich</label></div>`
+    : `<p class="muted">Ziel: ${esc(c.remote)} (${esc(c.branch)})</p>`;
+  const v = await dialog(`<h2>„${esc(name)}“ hochladen</h2>${target}<label>Was hat sich geändert? (Commit-Nachricht)<input id="upMsg" value="Update"></label>
+    <p class="muted">${c.fileCount} geänderte Datei(en):</p>${files}${secrets}`,
+    [['Abbrechen', ''], [isNew ? 'Repo anlegen & hochladen' : 'Hochladen', 'ok', 'primary']]);
+  if (v !== 'ok') return;
+  const body = { name, message: $('#upMsg').value || 'Update' };
+  if (isNew) { body.repoName = $('#upRepo').value.trim(); body.public = document.querySelector('input[name=vis]:checked').value === 'public'; }
+  api('/api/projects/upload', body).catch((e) => toast(e.message, true));
+}
+
+// ------------------------------------------------------------------ GitHub
+let repoCache = null;
+async function loadRepos(force) {
+  if (repoCache && !force) return renderRepos();
+  $('#repoList').innerHTML = '<div class="empty">Lade Repos von GitHub …</div>';
+  try { repoCache = await api('/api/github/repos'); } catch (e) { repoCache = { repos: [], error: e.message }; }
+  renderRepos();
+}
+function renderRepos() {
+  const d = repoCache || { repos: [] };
+  $('#ghUser').textContent = d.login ? 'angemeldet als ' + d.login : '';
+  if (d.needLogin) { $('#repoList').innerHTML = '<div class="empty">Du bist noch nicht bei GitHub angemeldet.<br><br><button class="btn primary" id="btnGhLogin2">Bei GitHub anmelden</button><div id="ghBox2" style="margin-top:12px"></div></div>'; $('#btnGhLogin2').onclick = () => { showView('setup'); startGh(); }; return; }
+  if (d.error && !d.repos.length) { $('#repoList').innerHTML = `<div class="empty">${esc(d.error)}</div>`; return; }
+  const f = $('#repoFilter').value.trim().toLowerCase();
+  const local = new Set(state.projects.map((p) => p.name.toLowerCase()));
+  const repos = d.repos.filter((r) => !f || r.name.toLowerCase().includes(f) || (r.description || '').toLowerCase().includes(f));
+  $('#repoList').innerHTML = repos.map((r) => {
+    const cloned = local.has(r.name.toLowerCase());
+    return `<div class="repo"><b>${esc(r.name)}</b><p>${esc(r.description || 'Keine Beschreibung')}</p>
+      <div class="row"><span class="badge ${r.isPrivate ? '' : 'info'}">${r.isPrivate ? '🔒 privat' : '🌍 öffentlich'}</span>
+      <span class="muted">${r.updatedAt ? new Date(r.updatedAt).toLocaleDateString('de-DE') : ''}</span>
+      ${cloned ? `<button class="btn small ok" data-open="${esc(r.name)}">Öffnen</button>` : `<button class="btn small primary" data-clone="${esc(r.nameWithOwner)}">⬇ Herunterladen</button>`}</div></div>`;
+  }).join('') || '<div class="empty">Keine Repos gefunden.</div>';
+  $$('#repoList [data-open]').forEach((b) => b.onclick = () => openProject(b.dataset.open));
+  $$('#repoList [data-clone]').forEach((b) => b.onclick = async () => {
+    b.disabled = true; b.textContent = 'lädt …';
+    try { await api('/api/github/clone', { repo: b.dataset.clone }); } catch (e) { toast(e.message, true); b.disabled = false; }
+  });
+}
+$('#repoFilter').oninput = renderRepos;
+$('#btnReloadRepos').onclick = () => loadRepos(true);
+
+// ------------------------------------------------------------------ Agenten & Plugins
+let catalogCache = [];
+let agentsLive = { agents: [], mcp: {} };
+async function loadCatalog() {
+  try { catalogCache = await api('/api/catalog'); } catch (e) { catalogCache = []; }
+  renderCatalog();
+}
+function renderCatalog() {
+  const f = state.catFilter;
+  const items = catalogCache.filter((i) => f === 'all' || (f === 'installed' ? i.installed : i.type === f));
+  $('#catalogList').innerHTML = items.map((i) => `
+    <div class="item ${i.installed && i.enabled ? 'on' : ''}">
+      <div class="row"><b>${esc(i.name)}</b><span class="kind">${i.type === 'mcp' ? '🧩 Plugin' : '🤖 Agent'} · ${esc(i.category || '')}</span>
+        ${i.installed ? `<label class="switch" title="ein/aus" style="margin-left:auto"><input type="checkbox" data-en="${esc(i.id)}" data-type="${i.type}" ${i.enabled ? 'checked' : ''}><span></span></label>` : ''}</div>
+      <p>${esc(i.description)}</p>${i.note ? `<div class="note">ℹ ${esc(i.note)}</div>` : ''}
+      <div class="actions">${i.installed
+        ? `<button class="btn small ghost" data-rm="${esc(i.id)}" data-type="${i.type}">Entfernen</button>`
+        : `<button class="btn small primary" data-add="${esc(i.id)}" data-type="${i.type}">＋ Installieren</button>`}</div>
+    </div>`).join('') || '<div class="empty">Nichts in dieser Ansicht.</div>';
+  $$('#catalogList [data-add]').forEach((b) => b.onclick = () => catalogAction('/api/catalog/set', { id: b.dataset.add, type: b.dataset.type, on: true }, b));
+  $$('#catalogList [data-rm]').forEach((b) => b.onclick = async () => {
+    const v = await dialog(`<h2>„${esc(b.dataset.rm)}“ entfernen?</h2><p class="muted">Du kannst es jederzeit wieder installieren. Zum vorübergehenden Abschalten reicht der Schalter.</p>`, [['Abbrechen', ''], ['Entfernen', 'ok', 'danger']]);
+    if (v === 'ok') catalogAction('/api/catalog/set', { id: b.dataset.rm, type: b.dataset.type, on: false }, b);
+  });
+  $$('#catalogList [data-en]').forEach((c) => c.onchange = () => catalogAction('/api/catalog/enable', { id: c.dataset.en, type: c.dataset.type, on: c.checked }, c));
+}
+async function catalogAction(url, body, el) {
+  el.disabled = true;
+  try { await api(url, body); } catch (e) { toast(e.message, true); }
+  loadCatalog();
+}
+$$('#catFilter button').forEach((b) => b.onclick = () => { state.catFilter = b.dataset.f; $$('#catFilter button').forEach((x) => x.classList.toggle('on', x === b)); renderCatalog(); });
+
+async function loadAgents() {
+  try { agentsLive = await api('/api/agents'); } catch { agentsLive = { agents: [], mcp: {} }; }
+  const a = agentsLive.agents || [], m = agentsLive.mcp || {};
+  const tags = a.map((x) => `<span class="tag agent" title="${esc(x.description)}">${esc(x.name)}${x.mode === 'subagent' ? '' : ' ★'}</span>`)
+    .concat(Object.entries(m).map(([k, v]) => {
+      const st = v && v.status || '';
+      return `<span class="tag mcp ${st === 'failed' ? 'failed' : ''} ${st === 'disabled' ? 'off' : ''}" title="${esc(st + (v && v.error ? ': ' + v.error : ''))}">${esc(k)}</span>`;
+    }));
+  $('#activeStrip').innerHTML = tags.join('');
+  $('#liveAgents').innerHTML = tags.length ? tags.join('') + '<p class="muted" style="width:100%;margin:6px 0 0">★ = Haupt-Agent (im Chat mit Tab wählbar) · 🧩 rot = Plugin konnte nicht starten (Maus drüber für Details)</p>'
+    : '<div class="empty">Agenten-Server startet …</div>';
+}
+setInterval(() => { if (state.ocUp) loadAgents(); }, 15000);
+
+$('#btnCreateAgent').onclick = async () => {
+  try {
+    await api('/api/catalog/agent', { name: $('#agName').value, description: $('#agDesc').value, mode: $('#agMode').value, prompt: $('#agPrompt').value });
+    ['#agName', '#agDesc', '#agPrompt'].forEach((s) => $(s).value = '');
+  } catch (e) { toast(e.message, true); }
+};
+$('#btnAddMcp').onclick = async () => {
+  try { await api('/api/catalog/custom', { name: $('#mcpName').value, target: $('#mcpTarget').value }); $('#mcpName').value = ''; $('#mcpTarget').value = ''; }
+  catch (e) { toast(e.message, true); }
+};
+
+// ------------------------------------------------------------------ Updates
+const runUpdate = (what) => api('/api/update', { what }).catch((e) => toast(e.message, true));
+$('#btnUpdateAddons').onclick = () => runUpdate('addons');
+$('#btnUpdateAddons2').onclick = () => runUpdate('addons');
+$('#btnUpdateOc').onclick = () => runUpdate('opencode');
+$('#btnUpdateStrata').onclick = async () => {
+  const v = await dialog('<h2>Strata aktualisieren?</h2><p class="muted">Strata wird dafür beendet, aktualisiert und neu gestartet. Laufende Agenten-Aufgaben werden abgebrochen.</p>', [['Abbrechen', ''], ['Aktualisieren', 'ok', 'primary']]);
+  if (v === 'ok') runUpdate('strata');
+};
+$('#btnUpdateAll').onclick = async () => {
+  const v = await dialog('<h2>Alles aktualisieren?</h2><p class="muted">Agenten, Plugins, OpenCode und Strata werden aktualisiert. Strata und der Agent werden dabei neu gestartet – laufende Aufgaben werden abgebrochen.</p>', [['Abbrechen', ''], ['Alles aktualisieren', 'ok', 'primary']]);
+  if (v === 'ok') runUpdate('all');
+};
+async function loadVersions() {
+  $('#versionInfo').textContent = 'Prüfe Versionen …';
+  try {
+    const v = await api('/api/versions');
+    const oc = v.opencode;
+    const ocTxt = oc.installed ? (oc.latest && oc.latest !== oc.installed ? `<b style="color:var(--warn)">Update verfügbar: ${esc(oc.installed)} → ${esc(oc.latest)}</b>` : `${esc(oc.installed)} (aktuell)`) : 'unbekannt';
+    $('#versionInfo').innerHTML = `<div>OpenCode: ${ocTxt}</div><div style="margin-top:6px">Strata:</div><pre class="filelist" style="white-space:pre-wrap">${esc(v.strata.text || '–')}</pre>`;
+  } catch (e) { $('#versionInfo').textContent = e.message; }
+}
+
+// ------------------------------------------------------------------ Modelle
+async function loadModels() {
+  $('#modelList').innerHTML = '<div class="empty">Prüfe installierte Modelle …</div>';
+  let list = [];
+  try { list = await api('/api/models'); } catch (e) { $('#modelList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  $('#modelList').innerHTML = list.map((m) => `
+    <div class="model ${m.active ? 'on' : ''}"><div><b>${esc(m.label)}</b>${m.active ? ' <span class="badge ok">aktiv</span>' : ''}
+      ${m.installed ? `<span class="badge info">installiert · ${m.gb} GB</span>` : '<span class="badge">nicht installiert</span>'}
+      <small>${esc(m.note || '')}</small></div>
+      ${m.active ? '' : `<button class="btn small ${m.installed ? '' : 'primary'}" data-use="${esc(m.family)}|${esc(m.model)}">${m.installed ? '▶ Verwenden' : '⬇ Installieren & starten'}</button>`}
+      ${m.installed && !m.active ? `<button class="btn small danger" data-del="${esc(m.family)}|${esc(m.model)}" data-gb="${m.gb}">Löschen</button>` : ''}
+    </div>`).join('');
+  $$('#modelList [data-use]').forEach((b) => b.onclick = async () => {
+    const [family, model] = b.dataset.use.split('|');
+    const v = await dialog(`<h2>Auf ${esc(family)} ${esc(model)} wechseln?</h2><p class="muted">Strata wird mit diesem Modell (neu) gestartet. Ist es noch nicht installiert, wird es jetzt heruntergeladen – das kann lange dauern. Laufende Agenten-Aufgaben werden abgebrochen.</p>`, [['Abbrechen', ''], ['Wechseln', 'ok', 'primary']]);
+    if (v === 'ok') api('/api/model', { family, model }).catch((e) => toast(e.message, true));
+  });
+  $$('#modelList [data-del]').forEach((b) => b.onclick = async () => {
+    const [family, model] = b.dataset.del.split('|');
+    const v = await dialog(`<h2>${esc(family)} ${esc(model)} löschen?</h2><p class="muted">Die Modelldateien (${esc(b.dataset.gb)} GB) werden endgültig von der Platte gelöscht. Du kannst das Modell später wieder herunterladen.</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
+    if (v === 'ok') api('/api/models/delete', { family, model }).catch((e) => toast(e.message, true));
+  });
+}
+$('#btnReloadModels').onclick = loadModels;
+$('#btnAddModel').onclick = async () => {
+  try { await api('/api/models/add', { family: $('#mdFamily').value, model: $('#mdModel').value }); $('#mdFamily').value = ''; $('#mdModel').value = ''; loadModels(); }
+  catch (e) { toast(e.message, true); }
+};
+
+// ------------------------------------------------------------------ Einstellungen / Info
+async function loadInfo() {
+  try { state.info = await api('/api/info'); } catch { return; }
+  state.ocUp = state.info.ocUp;
+  const s = state.info.settings;
+  $('#curModel').textContent = s.model ? s.family + ' ' + s.model : 'noch keins gewählt';
+  $('#rootInfo').textContent = 'Ordner: ' + state.info.root + ' · Version ' + state.info.version;
+  renderStatusChips(); renderStrataButton();
+  if (!s.wizardDone && !state.wizardShown) { state.wizardShown = true; showView('setup'); }
+}
+$('#btnAgentRestart').onclick = () => api('/api/agent/restart', {}).catch((e) => toast(e.message, true));
+$('#btnRepair').onclick = () => { api('/api/setup/run', {}).catch((e) => toast(e.message, true)); showView('setup'); };
+$('#btnOpenRoot').onclick = () => api('/api/projects/explorer', { root: true }).catch((e) => toast(e.message, true));
+$('#btnStrataUi').onclick = () => state.info && window.open(state.info.strataUrl, '_blank');
+$('#btnOcUi').onclick = () => state.info && window.open(state.info.opencodeUrl, '_blank');
+
+// ------------------------------------------------------------------ Herunterfahren
+let shuttingDown = false;
+$('#btnShutdown').onclick = async () => {
+  const v = await dialog('<h2>Alles herunterfahren?</h2><p class="muted">Beendet die Agenten, Strata (gibt Grafikkarte und RAM frei) und diese Oberfläche. Laufende Aufgaben werden abgebrochen.</p>',
+    [['Abbrechen', ''], ['⏻ Herunterfahren', 'ok', 'danger']]);
+  if (v !== 'ok') return;
+  shuttingDown = true;
+  $('#shutdownScreen').hidden = false; $('#sdStep').textContent = 'Beende Agenten …';
+  try { await api('/api/shutdown', {}); } catch { }
+  setTimeout(() => onShutdownStep('done'), 90000);
+};
+function onShutdownStep(step) {
+  if (!shuttingDown) { shuttingDown = true; $('#shutdownScreen').hidden = false; }
+  if (step === 'done') { $('#sdTitle').textContent = 'Alles beendet ✓'; $('#sdStep').textContent = 'Strata, die Agenten und die Strata Suite sind aus. Du kannst dieses Fenster jetzt schließen.'; }
+  else $('#sdStep').textContent = step;
+}
+
+// ------------------------------------------------------------------ Start
+loadInfo(); loadProjects(); connectLive();
+api('/api/jobs').then((jobs) => jobs.filter((j) => j.state === 'running').forEach(renderJob)).catch(() => { });
+
+// ------------------------------------------------------------------ Einrichtungs-Assistent
+state.ghLogin = { state: 'idle' };
+async function loadSetup() {
+  let d; try { d = await api('/api/setup'); } catch { return; }
+  state.setup = d; state.gh = d.gh; if (d.ghLogin) state.ghLogin = d.ghLogin;
+  renderSetupSteps(d.steps);
+  $('#btnSetupRetry').hidden = d.running || d.steps.every((x) => x.done);
+  renderGh(); renderWizModels();
+  const toolsDone = d.steps.every((x) => x.done);
+  $('#btnWizardDone').disabled = !toolsDone;
+  $('#wizDoneText').textContent = toolsDone ? 'Alles bereit! Downloads laufen bei Bedarf im Hintergrund weiter.' : 'Sobald Schritt 1 fertig ist, kannst du loslegen – Download und GitHub laufen auch im Hintergrund weiter.';
+  $('#ws1').className = 'wstep ' + (toolsDone ? 'done' : 'active');
+  $('#ws2').className = 'wstep ' + (d.gh ? 'done' : toolsDone ? 'active' : '');
+  $('#ws3').className = 'wstep ' + (d.model ? 'done' : toolsDone ? 'active' : '');
+  $('#ws4').className = 'wstep ' + (toolsDone ? 'active' : '');
+}
+function renderSetupSteps(steps) {
+  $('#setupSteps').innerHTML = (steps || []).map((x) => `<div>${x.state === 'running' ? '<span class="spinner"></span>' : x.done ? '✅' : '⬜'} ${esc(x.label)}</div>`).join('');
+}
+function setupLastLine(job) { const l = (job.lines || []).filter(Boolean).slice(-1)[0] || ''; $('#setupLast').textContent = l; if (job.state === 'failed') $('#btnSetupRetry').hidden = false; }
+$('#btnSetupRetry').onclick = () => { $('#btnSetupRetry').hidden = true; api('/api/setup/run', {}).catch((e) => toast(e.message, true)); };
+function startGh() { api('/api/github/login', {}).then((s) => { state.ghLogin = s; renderGh(); }).catch((e) => toast(e.message, true)); }
+function renderGh() {
+  const box = $('#ghBox'); if (!box) return;
+  const L = state.ghLogin || {};
+  const tools = state.info && state.info.tools;
+  if (state.gh) { box.innerHTML = `<p>✅ Angemeldet als <b>${esc(state.gh.login)}</b>. Der Agent kann jetzt Repos anlegen und hochladen.</p>`; return; }
+  if (L.state === 'done') { box.innerHTML = `<p>✅ Angemeldet${L.login ? ' als <b>' + esc(L.login) + '</b>' : ''}.</p>`; return; }
+  if (!tools || !tools.gh) { box.innerHTML = '<p class="muted">Wird möglich, sobald die GitHub-CLI eingerichtet ist.</p>'; return; }
+  if (L.state === 'waiting') {
+    box.innerHTML = `<p>1. Kopiere diesen Code:</p><div class="gh-code">${esc(L.code)}</div> <button class="btn small" id="btnCopyCode">Kopieren</button>
+      <p>2. Öffne die GitHub-Seite, füge den Code ein und erlaube den Zugriff. Diese Seite merkt automatisch, wenn es geklappt hat.</p>
+      <button class="btn primary" id="btnGhOpen">github.com/login/device öffnen ↗</button>`;
+    $('#btnCopyCode').onclick = () => navigator.clipboard.writeText(L.code).then(() => toast('Code kopiert'));
+    $('#btnGhOpen').onclick = () => window.open(L.url, '_blank');
+    return;
+  }
+  box.innerHTML = `${L.state === 'failed' ? `<div class="alert">Anmeldung hat nicht geklappt: ${esc(L.error || '')}<br>Probier es nochmal – oder öffne im Programmordner <b>Terminal.cmd</b> und gib <code>gh auth login</code> ein.</div>` : ''}
+    <p class="muted">Damit der Agent deine Repos sehen, herunterladen und hochladen kann.</p>
+    <button class="btn primary" id="btnGhStart" ${L.state === 'starting' ? 'disabled' : ''}>${L.state === 'starting' ? 'Hole Code …' : 'Bei GitHub anmelden'}</button>`;
+  $('#btnGhStart').onclick = startGh;
+}
+async function renderWizModels() {
+  const d = state.setup; const tools = state.info && state.info.tools;
+  if (d && d.model) { $('#wizModels').innerHTML = `<p>✅ Gewählt: <b>${esc(d.model)}</b> – Fortschritt siehst du unten rechts. Wechseln kannst du im Tab „Modelle“.</p>`; return; }
+  if (!tools || !tools.strata) { $('#wizModels').innerHTML = '<p class="muted">Wird möglich, sobald Strata eingerichtet ist.</p>'; return; }
+  const models = [
+    ['qwen', 'IQ2_XS', 'Qwen3.8-Flash-Next IQ2_XS', '~39 GB – schnell, gute Qualität', true],
+    ['qwen', 'IQ3_S', 'Qwen3.8-Flash-Next IQ3_S', '~55 GB – beste Qualität, langsamer, braucht fast den ganzen RAM'],
+    ['qwen', 'Q2_0', 'Qwen3.8-Flash-Next Q2_0', '~38 GB – am schnellsten'],
+  ];
+  $('#wizModels').innerHTML = models.map(([f, m, l, n, rec]) => `<div class="model"><div><b>${l}</b>${rec ? ' <span class="badge ok">empfohlen</span>' : ''}<small>${n}</small></div>
+    <button class="btn small ${rec ? 'primary' : ''}" data-wm="${f}|${m}">⬇ Installieren & starten</button></div>`).join('') +
+    '<p class="muted">Schon ein Modell im Ordner „modelle“? Dann wird es erkannt und nicht neu geladen.</p>';
+  $$('#wizModels [data-wm]').forEach((b) => b.onclick = async () => {
+    const [family, model] = b.dataset.wm.split('|');
+    try { await api('/api/model', { family, model }); loadSetup(); } catch (e) { toast(e.message, true); }
+  });
+}
+$('#btnWizardDone').onclick = async () => { await api('/api/setup/finish', {}).catch(() => { }); state.info.settings.wizardDone = true; showView('chat'); };
+
+// ------------------------------------------------------------------ Heimnetz
+async function loadNetwork() {
+  let n; try { n = await api('/api/network'); } catch (e) { $('#netBox').textContent = e.message; return; }
+  $$('input[name=access]').forEach((r) => r.checked = r.value === n.access);
+  const rows = [];
+  const addrs = n.access === 'lan' ? n.addresses.map((a) => [a.address, a.name]) : [];
+  addrs.push(['127.0.0.1', 'nur auf diesem PC']);
+  for (const [ip, name] of addrs) rows.push(`<div class="net-row"><code>http://${esc(ip)}:${n.port}/v1</code><small>${esc(name)}</small><button class="btn small" data-copy="http://${esc(ip)}:${n.port}/v1">Kopieren</button></div>`);
+  rows.push(n.key
+    ? `<div class="net-row"><small>API-Key</small><code id="keyVal" data-k="${esc(n.key)}">••••••••••••••••</code><button class="btn small" id="btnShowKey">Zeigen</button><button class="btn small" data-copy="${esc(n.key)}">Kopieren</button></div>`
+    : `<div class="net-row"><small>API-Key</small><code>${n.access === 'lan' ? 'wird beim ersten Start von Strata erzeugt' : 'nicht nötig (nur dieser PC)'}</code></div>`);
+  if (!n.up) rows.push('<p class="muted">Strata läuft gerade nicht – die Adressen gelten, sobald du Strata startest.</p>');
+  $('#netBox').innerHTML = rows.join('');
+  $$('#netBox [data-copy]').forEach((b) => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Kopiert')));
+  const sk = $('#btnShowKey'); if (sk) sk.onclick = () => { const k = $('#keyVal'); const show = sk.textContent === 'Zeigen'; k.textContent = show ? k.dataset.k : '••••••••••••••••'; sk.textContent = show ? 'Verbergen' : 'Zeigen'; };
+}
+$$('input[name=access]').forEach((r) => r.onchange = async () => {
+  try { await api('/api/network/access', { access: r.value }); toast(r.value === 'lan' ? 'Strata ist jetzt im Heimnetz erreichbar' : 'Strata ist jetzt nur auf diesem PC erreichbar'); loadNetwork(); } catch (e) { toast(e.message, true); }
+});
+
+// ------------------------------------------------------------------ Strata-Suite-Update
+async function checkSuiteUpdate(force) {
+  try { state.update = await api('/api/update/check' + (force ? '?force=1' : '')); } catch (e) { state.update = { error: e.message }; }
+  renderUpdate();
+}
+function renderUpdate() {
+  const u = state.update || {};
+  const badge = $('#btnUpdateBadge');
+  badge.hidden = !u.available;
+  if (u.available) badge.textContent = '⬆ Update ' + u.latest;
+  const box = $('#suiteUpdate'); if (!box) return;
+  if (u.error) { box.innerHTML = `<div>Strata Suite: <b>${esc(u.current || (state.info && state.info.version) || '?')}</b></div><span class="muted">${esc(u.error)}</span> <button class="btn small" id="btnCheckUpd">Erneut prüfen</button>`; }
+  else if (u.available) box.innerHTML = `<div class="upd-avail">⬆ <b>Strata Suite ${esc(u.latest)}</b> ist da (du hast ${esc(u.current)}).</div>
+      <button class="btn primary" id="btnDoSelfUpdate">Jetzt aktualisieren</button> <a href="${esc(u.page)}" target="_blank" class="muted">Was ist neu? ↗</a>`;
+  else box.innerHTML = `<div>Strata Suite: <b>${esc(u.current || '–')}</b> ${u.latest ? '(aktuell)' : ''}</div><button class="btn small" id="btnCheckUpd">Nach Updates suchen</button>`;
+  const c = $('#btnCheckUpd'); if (c) c.onclick = () => { box.innerHTML = '<span class="muted">Prüfe …</span>'; checkSuiteUpdate(true); };
+  const d = $('#btnDoSelfUpdate'); if (d) d.onclick = askSelfUpdate;
+}
+$('#btnUpdateBadge').onclick = askSelfUpdate;
+async function askSelfUpdate() {
+  const u = state.update || {};
+  const notes = (u.notes || '').trim();
+  const v = await dialog(`<h2>Strata Suite ${esc(u.latest)} installieren?</h2>
+    <p class="muted">Du hast ${esc(u.current)}. Das Update wird heruntergeladen und installiert, die Oberfläche startet danach neu.
+    Strata läuft weiter, eine laufende Agenten-Aufgabe wird aber abgebrochen. Projekte, Modelle, Agenten und Einstellungen bleiben erhalten.</p>
+    ${notes ? `<p><b>Was ist neu:</b></p><div class="filelist" style="white-space:pre-wrap;font-family:inherit">${esc(notes)}</div>` : ''}`,
+    [['Später', ''], ['Jetzt aktualisieren', 'ok', 'primary']]);
+  if (v !== 'ok') return;
+  try { await api('/api/update/self', {}); } catch (e) { toast(e.message, true); }
+}
+let updating = false;
+function onSelfUpdate(from, to) {
+  if (updating) return; updating = true;
+  shuttingDown = true;
+  $('#shutdownScreen').hidden = false;
+  $('#sdTitle').textContent = 'Aktualisiere auf ' + to + ' …';
+  $('#sdStep').textContent = 'Das Setup installiert die neue Version. Diese Seite lädt sich danach von selbst neu.';
+  const started = Date.now();
+  const poll = setInterval(async () => {
+    try {
+      const r = await fetch('/api/ping', { cache: 'no-store' }); const j = await r.json();
+      if (j.version && j.version !== from) { clearInterval(poll); location.reload(); }
+    } catch { }
+    if (Date.now() - started > 5 * 60000) { clearInterval(poll); $('#sdStep').textContent = 'Das dauert ungewöhnlich lange. Starte „Strata Suite“ notfalls über die Desktop-Verknüpfung neu.'; }
+  }, 2000);
+}
+setTimeout(() => checkSuiteUpdate(false), 2500);
