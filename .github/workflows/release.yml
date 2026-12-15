@@ -1,10 +1,12 @@
 name: Release
 
-# Neues Release:  VERSION und CHANGELOG.md anpassen, committen, dann Tag "v<Version>" pushen.
-# Der Workflow baut das Setup und veroeffentlicht es als GitHub-Release.
-# Die Strata Suite findet es ueber den Updater automatisch.
+# Neues Release:  Nummer in VERSION erhoehen, Abschnitt in CHANGELOG.md schreiben, nach main pushen.
+# Der Workflow baut das Setup und veroeffentlicht es als GitHub-Release "v<Version>" (der Tag wird dabei angelegt).
+# Gibt es das Release schon, passiert nichts. Die Strata Suite findet neue Releases ueber den Updater automatisch.
 on:
   push:
+    branches: [main]
+    paths: ['VERSION', '.github/workflows/release.yml']
     tags: ['v*']
   workflow_dispatch:
 
@@ -24,9 +26,14 @@ jobs:
 
       - name: Version pruefen
         id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           VER="$(tr -d ' \r\n' < VERSION)"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF_TYPE}" == "branch" ]] && gh release view "v$VER" >/dev/null 2>&1; then
+            echo "Release v$VER gibt es schon - nichts zu tun."; echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
           if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "v$VER" ]]; then
             echo "Tag ${GITHUB_REF_NAME} passt nicht zu VERSION $VER"; exit 1
           fi
@@ -34,15 +41,18 @@ jobs:
           node --check app/control-center/public/app.js
 
       - name: Bauen
+        if: steps.ver.outputs.skip != '1'
         run: bash build/build.sh
 
       - name: Release-Notizen aus CHANGELOG.md
+        if: steps.ver.outputs.skip != '1'
         run: |
           awk -v v="## ${{ steps.ver.outputs.version }}" '$0 ~ "^## " {p = (index($0, v) == 1)} p' CHANGELOG.md | tail -n +2 > notes.md
           [ -s notes.md ] || echo "Version ${{ steps.ver.outputs.version }}" > notes.md
           cat notes.md
 
       - name: Release veroeffentlichen
+        if: steps.ver.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -50,5 +60,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.exe --clobber
           else
-            gh release create "$TAG" dist/*.exe --title "Ascandir - Strata Suite ${{ steps.ver.outputs.version }}" --notes-file notes.md
+            gh release create "$TAG" dist/*.exe --target "$GITHUB_SHA" --title "Ascandir - Strata Suite ${{ steps.ver.outputs.version }}" --notes-file notes.md
           fi

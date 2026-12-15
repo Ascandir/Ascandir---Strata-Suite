@@ -34,11 +34,11 @@ Die Suite prüft beim Start und danach alle paar Stunden, ob es hier ein neueres
 | `app/control-center/launcher/` | Starter-EXE (C#) und Icon |
 | `setup/Setup.cs` | Setup, stilles Update (`/update <ordner>`) und Deinstallation |
 | `build/build.sh` | Baut die Setup-EXE (mono + llvm-windres) |
-| `.github/workflows/release.yml` | Baut und veröffentlicht ein Release bei jedem Tag `v*` |
+| `.github/workflows/release.yml` | Baut und veröffentlicht ein Release, sobald sich `VERSION` auf `main` ändert |
 
 ## Neue Version veröffentlichen
 
 1. Änderungen machen und die Nummer in `VERSION` erhöhen (z. B. `1.1.1`).
-2. Einen Abschnitt `## 1.1.1` in `CHANGELOG.md` schreiben. Er wird als „Was ist neu“ im Updater angezeigt.
-3. Committen und pushen, dann den Tag setzen: `git tag v1.1.1 && git push origin v1.1.1`
-4. GitHub Actions baut das Setup und legt das Release an. Alle installierten Suiten bieten das Update dann an.
+2. Einen Abschnitt `## 1.1.1` in `CHANGELOG.md` schreiben. Er wird im Updater als „Was ist neu“ angezeigt.
+3. Nach `main` pushen.
+4. GitHub Actions baut das Setup und legt das Release `v1.1.1` an. Alle installierten Suiten bieten das Update dann an.
