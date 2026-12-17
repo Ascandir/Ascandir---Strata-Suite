@@ -19,7 +19,7 @@ Die Suite prüft beim Start und danach alle paar Stunden, ob es hier ein neueres
 - **Agent-Chat** pro Projekt: OpenCode mit Websuche, Recherche-, Tester- und GitHub-Agent
 - **Projekte:** lokale Liste, GitHub-Repos per Klick herunterladen und hochladen. Dateien, die nach Passwörtern oder Schlüsseln aussehen, werden dabei blockiert.
 - **Agenten & Plugins:** Katalog, ein- und ausschalten, eigene anlegen, per Klick aktualisieren
-- **Modelle:** installieren, wechseln, löschen. Gewechselt werden kann auch direkt in der Modellauswahl im Chat: Die Suite startet Strata dann mit dem gewählten Modell neu.
+- **Modelle:** Strata-Modellsuche über alles, was Strata laden kann, mit Einschätzung für den eigenen PC; installieren, wechseln, löschen. Gewechselt werden kann auch direkt in der Modellauswahl im Chat: Die Suite startet Strata dann mit dem gewählten Modell neu.
 - **Modell-Wächter:** meldet, sobald es ein gesuchtes Modell gibt (Standard: Qwen4-Coding-Modell), bei Strata oder auf Hugging Face
 - **Heimnetz-API:** OpenAI-kompatibel mit API-Key, Adressen zum Kopieren
 - **Herunterfahren:** beendet Agenten, Strata und die Oberfläche sauber

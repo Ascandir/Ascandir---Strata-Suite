@@ -150,10 +150,15 @@
         </details>
       </div>
       <div id="modelList" class="model-list"><div class="empty">Prüfe installierte Modelle …</div></div>
-      <div class="card" style="margin-top:14px;max-width:560px">
-        <h3>Weiteres Strata-Modell hinzufügen</h3>
-        <p class="muted">Namen findest du in der Strata-Modellliste (z. B. Familie <b>qwen</b>, Größe <b>IQ2_XS</b>).</p>
-        <div style="display:flex;gap:8px"><input class="search" id="mdFamily" placeholder="Familie, z. B. qwen"><input class="search" id="mdModel" placeholder="Größe, z. B. IQ2_XS"><button class="btn" id="btnAddModel">Hinzufügen</button></div>
+      <div class="card cat-search">
+        <div class="card-head"><span>🔎 Strata-Modellsuche</span><span class="muted" id="hwInfo"></span>
+          <button class="btn small" id="btnCatReload">↻ Neu laden</button></div>
+        <p class="muted">Alle Modelle, die Strata herunterladen und starten kann – mit Stratas Einschätzung für deinen PC.</p>
+        <input class="search" id="catSearch" placeholder="Suchen, z. B. qwen4, coder, unsloth, compact, bilder …">
+        <div class="cat-filter" id="catChips" style="margin-top:8px">
+          <button class="on" data-f="all">Alle</button><button data-f="fits">Passt auf meinen PC</button><button data-f="installed">Installiert</button><button data-f="recommended">Empfohlen</button><button data-f="images">Liest Bilder</button>
+        </div>
+        <div id="catResults"><div class="empty">Lade die Modellliste von Strata …</div></div>
       </div>
     </section>
 

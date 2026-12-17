@@ -368,7 +368,7 @@ async function strataStart(say) {
 // Die Konfiguration bleibt dabei gleich - der Agent muss fuer einen Modellwechsel nicht neu gestartet werden.
 const chatId = (family, model) => `${family}-${model}`.toLowerCase().replace(/[^a-z0-9._-]/g, '-');
 function chatModelLabel(family, model) {
-  const m = MODELS.find((x) => x.family === family && x.model === model);
+  const m = modelList().find((x) => x.family === family && x.model === model);
   return (m ? m.label : `${family} ${model}`) + ' (Strata, local)';
 }
 function normalizeOcConfig(cfg) {
@@ -603,7 +603,35 @@ const MODELS = [
 ];
 function modelList() {
   const extra = (settings.extraModels || []).filter((e) => !MODELS.some((m) => m.family === e.family && m.model === e.model));
-  return MODELS.concat(extra.map((e) => ({ family: e.family, model: e.model, label: `${e.family} ${e.model}`, note: 'selbst hinzugefügt', custom: true })));
+  return MODELS.concat(extra.map((e) => ({ family: e.family, model: e.model, label: e.label || `${e.family} ${e.model}`, note: e.note || 'aus der Strata-Modellsuche', custom: true })));
+}
+// ---------------------------------------------------------------- Strata-Modellkatalog (alles, was Strata laden kann)
+let catalogCache = null, catalogAt = 0, catalogRunning = null;
+function strataCatalog(force) {
+  if (!force && catalogCache && catalogCache.ok && Date.now() - catalogAt < 15 * 60000) return Promise.resolve(catalogCache);
+  if (catalogRunning) return catalogRunning;
+  catalogRunning = (async () => {
+    const term = path.dirname(P.strataBin);                         // ...\strata\terminal\current
+    const py = IS_WIN ? path.join(term, 'python', 'python.exe') : (process.env.CC_STRATA_PY || 'python3');
+    const cwd = IS_WIN ? term : (process.env.CC_STRATA_SRC || term);
+    if (!TOOLS.has.strata) return { ok: false, error: 'Strata ist noch nicht installiert.' };
+    const env = Object.assign({}, ENV, { PYTHONUTF8: '1' });
+    const r = await run(py, [path.join(HERE, 'tools', 'strata_catalog.py')], { cwd, env, timeout: 120000 });
+    let j = null; try { j = JSON.parse(r.out.slice(r.out.indexOf('{"ok"'))); } catch { }
+    if (!j) j = { ok: false, error: 'Strata hat keine Modellliste geliefert: ' + r.out.trim().split(/\r?\n/).slice(-2).join(' ') };
+    if (j.ok) {
+      // zusaetzlich mit der eigenen Pruefung im Modellordner abgleichen ("strata models explain")
+      const mine = (settings.chatModels || []).map((x) => (x.family + '|' + x.model).toLowerCase());
+      for (const m of j.models || []) if (mine.includes((m.family + '|' + m.model).toLowerCase())) m.installed = true;
+      catalogCache = j; catalogAt = Date.now();
+    }
+    return j;
+  })().finally(() => { catalogRunning = null; });
+  return catalogRunning;
+}
+async function catalogEntry(family, model) {
+  const c = await strataCatalog(false);
+  return c.ok ? (c.models || []).find((m) => m.family === family && String(m.model).toLowerCase() === String(model).toLowerCase()) : null;
 }
 async function modelStatus(m) {
   let j = null;
@@ -620,8 +648,10 @@ async function deleteModel(m, say) {
   const folder = path.resolve(st.folder), base = path.resolve(P.models);
   if (!folder.toLowerCase().startsWith(base.toLowerCase() + path.sep)) throw new Error('Modellordner liegt nicht im Modellordner - aus Sicherheitsgruenden nicht geloescht: ' + folder);
   say(`Loesche ${folder} (${st.gb} GB) ...`); fs.rmSync(folder, { recursive: true, force: true });
+  catalogCache = null;
 }
 async function useModel(family, model, say) {
+  catalogCache = null;
   settings.family = family; settings.model = model; saveSettings();
   broadcast({ type: 'info-changed' });
   await strataStop(say);
@@ -974,7 +1004,9 @@ const routes = {
     return { ok: true };
   },
   'POST /api/models/delete': async (b) => {
-    const m = modelList().find((x) => x.family === b.family && x.model === b.model); if (!m) throw new Error('Unbekanntes Modell');
+    let m = modelList().find((x) => x.family === b.family && x.model === b.model);
+    if (!m) { const c = await catalogEntry(String(b.family || ''), String(b.model || '')); if (c) m = { family: c.family, model: c.model, label: `${c.family_title} ${c.model}` }; }
+    if (!m) throw new Error('Unbekanntes Modell');
     return jobStart('Modell loeschen: ' + m.label, async (say) => {
       await deleteModel(m, say);
       await refreshChatModels(); if (applyOcConfig() && oc) await ocRestart(say);
@@ -982,8 +1014,16 @@ const routes = {
       broadcast({ type: 'models-changed' });
     });
   },
+  'GET /api/catalog/strata': async (q) => strataCatalog(q.force === '1'),
   'POST /api/model': async (b) => {
-    const m = modelList().find((x) => x.family === b.family && x.model === b.model); if (!m) throw new Error('Unbekanntes Modell');
+    let m = modelList().find((x) => x.family === b.family && x.model === b.model);
+    if (!m) {   // aus der Strata-Modellsuche: in die eigene Liste aufnehmen
+      const c = await catalogEntry(String(b.family || ''), String(b.model || ''));
+      if (!c) throw new Error('Dieses Modell kennt Strata nicht.');
+      settings.extraModels = (settings.extraModels || []).concat([{ family: c.family, model: c.model, label: `${c.family_title} ${c.model}`, note: c.about }]);
+      saveSettings();
+      m = modelList().find((x) => x.family === c.family && x.model === c.model);
+    }
     if (runningJob('Modell') || runningJob('Strata')) throw new Error('Strata wird gerade gestartet/beendet – bitte kurz warten.');
     return jobStart('Modell: ' + m.label, (say) => useModel(m.family, m.model, say));
   },

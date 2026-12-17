@@ -26,7 +26,7 @@ function showView(v) {
   $$('.view').forEach((s) => s.classList.toggle('on', s.id === 'view-' + v));
   if (v === 'github') loadRepos();
   if (v === 'catalog') { loadCatalog(); loadAgents(); }
-  if (v === 'models') { loadModels(); loadWatch(true); }
+  if (v === 'models') { loadModels(); loadWatch(true); loadStrataCatalog(false); }
   if (v === 'settings') { loadJobs(); loadVersions(); loadNetwork(); checkSuiteUpdate(false); }
   if (v === 'setup') loadSetup();
 }
@@ -118,7 +118,7 @@ function connectLive() {
     else if (m.type === 'network-changed') { if (state.view === 'settings') loadNetwork(); }
     else if (m.type === 'projects-changed') { loadProjects().then(() => { if (state.view === 'github') renderRepos(); }); }
     else if (m.type === 'catalog-changed') { loadCatalog(); loadAgents(); }
-    else if (m.type === 'models-changed') { loadInfo(); if (state.view === 'models') loadModels(); }
+    else if (m.type === 'models-changed') { loadInfo(); if (state.view === 'models') { loadModels(); loadStrataCatalog(true); } }
     else if (m.type === 'shutdown') onShutdownStep(m.step);
     else if (m.type === 'update') { state.update = m.info; renderUpdate(); }
     else if (m.type === 'model-watch') { state.watch = Object.assign(state.watch || {}, { state: m.w }); renderWatch(); }
@@ -391,10 +391,7 @@ async function loadModels() {
   });
 }
 $('#btnReloadModels').onclick = loadModels;
-$('#btnAddModel').onclick = async () => {
-  try { await api('/api/models/add', { family: $('#mdFamily').value, model: $('#mdModel').value }); $('#mdFamily').value = ''; $('#mdModel').value = ''; loadModels(); }
-  catch (e) { toast(e.message, true); }
-};
+
 
 // ------------------------------------------------------------------ Einstellungen / Info
 async function loadInfo() {
@@ -612,3 +609,61 @@ $('#btnWatchSave').onclick = async () => {
 };
 $('#btnWatchBadge').onclick = () => showView('models');
 setTimeout(() => loadWatch(false), 3000);
+
+// ------------------------------------------------------------------ Strata-Modellsuche
+state.catF = 'all';
+async function loadStrataCatalog(force) {
+  if (!state.cat || force) $('#catResults').innerHTML = '<div class="empty">Lade die Modellliste von Strata … (beim ersten Mal ein paar Sekunden, Strata prüft dabei deinen PC)</div>';
+  try { state.cat = await api('/api/catalog/strata' + (force ? '?force=1' : '')); } catch (e) { state.cat = { ok: false, error: e.message }; }
+  renderStrataCatalog();
+}
+const VERDICT = { fits: ['passt auf deinen PC', 'ok'], tight: ['knapp – andere Programme schließen', 'warn'], slower: ['läuft, aber langsamer (zu groß für Grafik + RAM)', 'warn'], disk: ['zu wenig freier Speicherplatz', 'warn'], no: ['passt nicht auf diesen PC', 'warn'] };
+function renderStrataCatalog() {
+  const c = state.cat;
+  if (!c) return;
+  if (!c.ok) { $('#catResults').innerHTML = `<div class="empty">${esc(c.error || 'Modellliste nicht verfügbar')}</div>`; return; }
+  const hw = c.hardware || {};
+  $('#hwInfo').textContent = [(hw.gpus || []).map((g) => g.name + (g.vram_gb ? ` (${Math.round(g.vram_gb)} GB)` : '')).join(', '), hw.ram_gb ? Math.round(hw.ram_gb) + ' GB RAM' : ''].filter(Boolean).join(' · ');
+  const st = state.info && state.info.settings || {};
+  const words = $('#catSearch').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const f = state.catF;
+  const list = (c.models || []).filter((m) => {
+    if (f === 'fits' && m.verdict !== 'fits') return false;
+    if (f === 'installed' && !m.installed) return false;
+    if (f === 'recommended' && !m.recommended) return false;
+    if (f === 'images' && !m.images) return false;
+    const hay = [m.family, m.family_title, m.model, m.about, m.credit, m.images ? 'bilder images vision' : '', m.family === 'coder' ? 'code coding programmieren' : ''].join(' ').toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+  if (!list.length) { $('#catResults').innerHTML = '<div class="empty">Nichts gefunden.</div>'; return; }
+  const groups = {};
+  for (const m of list) (groups[m.family_title] = groups[m.family_title] || []).push(m);
+  $('#catResults').innerHTML = Object.entries(groups).map(([title, ms]) => `<div class="cat-group"><h4>${esc(title)} <span class="muted">· ${ms.length}</span></h4>` + ms.map((m) => {
+    const active = m.family === st.family && String(m.model).toLowerCase() === String(st.model || '').toLowerCase();
+    const v = VERDICT[m.verdict] || [m.words || m.verdict, 'warn'];
+    const key = esc(m.family) + '|' + esc(m.model);
+    return `<div class="model ${active ? 'on' : ''}"><div><b>${esc(m.model)}</b>
+        ${active ? '<span class="badge ok">aktiv</span>' : ''}${m.installed ? '<span class="badge info">installiert</span>' : ''}${m.recommended ? '<span class="badge ok">empfohlen</span>' : ''}
+        <span class="badge ${v[1]}">${esc(v[0])}</span>${m.images ? '<span class="badge">liest Bilder</span>' : ''}${m.experimental ? '<span class="badge warn">experimentell</span>' : ''}${m.update ? '<span class="badge warn">neuere Datei verfügbar</span>' : ''}
+        <small>${esc(m.about || '')}</small>
+        <small>Download ${m.download_gb ? m.download_gb.toFixed(1) + ' GB' : '–'} · braucht ca. ${m.fit_gb ? m.fit_gb.toFixed(1) + ' GB' : '–'} Speicher${m.spill_gb ? ' · ' + m.spill_gb.toFixed(1) + ' GB davon langsamer auf der Platte' : ''}${m.credit ? ' · ' + esc(m.credit) : ''}</small></div>
+        ${active ? '' : `<button class="btn small ${m.installed ? '' : 'primary'}" data-cuse="${key}" data-inst="${m.installed ? 1 : 0}" data-gb="${m.download_gb || 0}">${m.installed ? '▶ Verwenden' : '⬇ Installieren & starten'}</button>`}
+        ${m.installed && !active ? `<button class="btn small danger" data-cdel="${key}">Löschen</button>` : ''}
+      </div>`;
+  }).join('') + '</div>').join('');
+  $$('#catResults [data-cuse]').forEach((b) => b.onclick = async () => {
+    const [family, model] = b.dataset.cuse.split('|');
+    const inst = b.dataset.inst === '1';
+    const v = await dialog(`<h2>${inst ? 'Auf' : ''} ${esc(model)} ${inst ? 'wechseln' : 'installieren'}?</h2><p class="muted">${inst ? 'Strata wird mit diesem Modell neu gestartet.' : `Das Modell wird heruntergeladen (ca. ${Math.round(b.dataset.gb)} GB in deinen Strata-Ordner) und Strata danach damit gestartet. Das kann je nach Internet lange dauern – den Fortschritt siehst du unten rechts.`} Laufende Agenten-Aufgaben werden abgebrochen.</p>`,
+      [['Abbrechen', ''], [inst ? 'Wechseln' : 'Installieren & starten', 'ok', 'primary']]);
+    if (v === 'ok') api('/api/model', { family, model }).catch((e) => toast(e.message, true));
+  });
+  $$('#catResults [data-cdel]').forEach((b) => b.onclick = async () => {
+    const [family, model] = b.dataset.cdel.split('|');
+    const v = await dialog(`<h2>${esc(model)} löschen?</h2><p class="muted">Die Modelldateien werden endgültig von der Platte gelöscht. Du kannst das Modell später wieder herunterladen.</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
+    if (v === 'ok') api('/api/models/delete', { family, model }).catch((e) => toast(e.message, true));
+  });
+}
+$('#catSearch').oninput = renderStrataCatalog;
+$$('#catChips button').forEach((b) => b.onclick = () => { state.catF = b.dataset.f; $$('#catChips button').forEach((x) => x.classList.toggle('on', x === b)); renderStrataCatalog(); });
+$('#btnCatReload').onclick = () => loadStrataCatalog(true);

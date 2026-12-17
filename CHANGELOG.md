@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+- **Strata-Modellsuche** im Tab „Modelle“: alle Modelle, die Strata herunterladen und starten kann (Qwen4, Qwen3.8-Flash-Next und Varianten, Inkling, Hy4, Ling u. a.), mit Download-Größe, Speicherbedarf und Stratas Einschätzung für deinen PC („passt“, „knapp“, „langsamer“)
+- Suchen nach Namen und Stichworten, Filter „Passt auf meinen PC“, „Installiert“, „Empfohlen“, „Liest Bilder“
+- Direkt aus der Suche installieren & starten, wechseln oder löschen – ersetzt das Feld „Weiteres Modell hinzufügen“
+
 ## 1.3.0
 - **Modell-Wächter:** Die Suite prüft beim Start und alle 6 Stunden, ob es ein Qwen4-Coding-Modell gibt – in der offiziellen Strata-Modellliste und bei Hugging Face (Qwen, Strata-Pakete, ISTA-DASLab). Bei einem Fund erscheint oben „🧠 Neues Modell!“, Details stehen im Tab „Modelle“
 - Suchbegriffe sind änderbar (z. B. weitere Modelle beobachten), „Jetzt prüfen“ per Knopf

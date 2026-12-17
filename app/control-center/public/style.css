@@ -222,3 +222,10 @@ dialog h2 { margin: 0 0 10px; font-size: 18px; }
 .watch-row:first-child { border-top: 0; }
 .watch-row ul { margin: 6px 0; padding-left: 18px; font-size: 12.5px; }
 .watch-row a { color: #9cc3ff; }
+
+/* ---------- Strata-Modellsuche ---------- */
+.cat-search { margin-top: 14px; }
+.cat-group h4 { margin: 16px 0 6px; font-size: 13.5px; color: #c9ccd8; }
+.cat-group .model { margin-bottom: 6px; }
+.cat-group .model small { margin-top: 2px; }
+.cat-group .badge { margin-left: 4px; }
