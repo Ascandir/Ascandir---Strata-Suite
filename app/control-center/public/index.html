@@ -12,6 +12,7 @@
   <div class="brand"><img src="icon.svg" alt=""><div><b>Strata Suite</b><small>Ascandir · lokale KI-Werkstatt</small></div></div>
   <div class="chips" id="statusChips"></div>
   <div class="active-strip" id="activeStrip" title="Aktive Agenten und Erweiterungen"></div>
+  <button class="btn watch-badge" id="btnWatchBadge" hidden title="Der Modell-Wächter hat etwas Neues gefunden">🧠 Neues Modell!</button>
   <button class="btn update-badge" id="btnUpdateBadge" hidden title="Neue Version verfügbar">⬆ Update</button>
   <button class="btn danger" id="btnShutdown" title="Oberfläche, Agenten und Strata sauber beenden">⏻ Herunterfahren</button>
 </header>
@@ -137,6 +138,17 @@
         <button class="btn small" id="btnReloadModels" style="margin-left:auto">↻ Aktualisieren</button></div>
       <p class="muted">„Installieren &amp; verwenden“ lädt ein Modell einmalig herunter (viele GB, in deinen Strata-Ordner) und startet Strata damit neu.
         „Löschen“ entfernt die Modelldateien wieder. Das aktive Modell kann nicht gelöscht werden.</p>
+      <div class="card watch-card">
+        <div class="card-head"><span>🔭 Modell-Wächter</span><span class="muted" id="watchChecked"></span>
+          <button class="btn small" id="btnWatchNow">Jetzt prüfen</button></div>
+        <p class="muted">Prüft beim Start und alle 6 Stunden, ob es ein neues Modell gibt: in der offiziellen Strata-Modellliste und bei Hugging Face (Qwen, Strata-Pakete, ISTA-DASLab).</p>
+        <div id="watchResults"><span class="muted">Lade …</span></div>
+        <details class="howto"><summary>Suchbegriffe ändern</summary>
+          <p class="muted">Ein Begriff pro Zeile. Es passt, wenn <b>alle Wörter</b> im Modellnamen vorkommen – z. B. <code>Qwen4 Coder</code>.</p>
+          <textarea id="watchTerms" rows="3" class="search" style="font-family:Consolas,monospace"></textarea>
+          <button class="btn small" id="btnWatchSave" style="margin-top:6px">Speichern &amp; prüfen</button>
+        </details>
+      </div>
       <div id="modelList" class="model-list"><div class="empty">Prüfe installierte Modelle …</div></div>
       <div class="card" style="margin-top:14px;max-width:560px">
         <h3>Weiteres Strata-Modell hinzufügen</h3>

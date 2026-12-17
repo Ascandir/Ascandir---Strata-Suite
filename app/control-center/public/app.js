@@ -26,7 +26,7 @@ function showView(v) {
   $$('.view').forEach((s) => s.classList.toggle('on', s.id === 'view-' + v));
   if (v === 'github') loadRepos();
   if (v === 'catalog') { loadCatalog(); loadAgents(); }
-  if (v === 'models') loadModels();
+  if (v === 'models') { loadModels(); loadWatch(true); }
   if (v === 'settings') { loadJobs(); loadVersions(); loadNetwork(); checkSuiteUpdate(false); }
   if (v === 'setup') loadSetup();
 }
@@ -121,6 +121,7 @@ function connectLive() {
     else if (m.type === 'models-changed') { loadInfo(); if (state.view === 'models') loadModels(); }
     else if (m.type === 'shutdown') onShutdownStep(m.step);
     else if (m.type === 'update') { state.update = m.info; renderUpdate(); }
+    else if (m.type === 'model-watch') { state.watch = Object.assign(state.watch || {}, { state: m.w }); renderWatch(); }
     else if (m.type === 'self-update') onSelfUpdate(m.from, m.to);
   };
   es.onerror = () => { if (shuttingDown) es.close(); };
@@ -572,3 +573,42 @@ $('#cloudToggle').onchange = async (e) => {
   }
   try { await api('/api/cloud', { on }); toast(on ? 'Cloud-Modelle sind jetzt im Chat wählbar' : 'Der Agent nutzt jetzt nur noch Strata'); } catch (err) { toast(err.message, true); e.target.checked = !on; }
 };
+
+// ------------------------------------------------------------------ Modell-Wächter
+async function loadWatch(markRead) {
+  try { state.watch = await api('/api/watch'); } catch { return; }
+  if (markRead && state.watch.state && state.watch.state.unread) { api('/api/watch/read', {}).catch(() => { }); state.watch.state.unread = 0; }
+  renderWatch();
+}
+function renderWatch() {
+  const w = state.watch || {}; const st = w.state;
+  $('#btnWatchBadge').hidden = !(st && st.unread > 0);
+  if (!$('#watchResults')) return;
+  if (w.terms && document.activeElement !== $('#watchTerms')) $('#watchTerms').value = w.terms.map((t) => t.term).join('\n');
+  if (!st) { $('#watchResults').innerHTML = '<span class="muted">Noch nicht geprüft – das passiert kurz nach dem Start automatisch.</span>'; $('#watchChecked').textContent = ''; return; }
+  $('#watchChecked').textContent = 'zuletzt geprüft: ' + new Date(st.checked).toLocaleString('de-DE');
+  const html = (st.results || []).map((r) => {
+    if (!r.found.length) return `<div class="watch-row"><span>⏳</span><div><b>${esc(r.label)}</b><br><span class="muted">Noch nichts gefunden – weder bei Strata noch bei Hugging Face.</span></div></div>`;
+    const head = r.strataReady
+      ? `<span class="badge ok">für Strata verfügbar</span>`
+      : `<span class="badge warn">veröffentlicht, aber noch kein Strata-Paket</span>`;
+    const items = r.found.map((f) => `<li>${f.isNew ? '<span class="badge info">neu</span> ' : ''}<a href="${esc(f.url)}" target="_blank">${esc(f.title)}</a> <span class="muted">– ${esc(f.detail)}${f.date ? ' · ' + new Date(f.date).toLocaleDateString('de-DE') : ''}</span></li>`).join('');
+    const hint = r.strataReady
+      ? '<p class="muted">Strata kann es laden. Falls es unten noch nicht in der Liste steht: Einstellungen → „Nur Strata (KI-Engine)“ aktualisieren und danach hier unten über „Weiteres Strata-Modell hinzufügen“ eintragen – oder sag Claude Bescheid, dann kommt es fest in die Liste.</p>'
+      : '<p class="muted">Sobald es ein Strata-Paket gibt, meldet sich der Wächter wieder.</p>';
+    return `<div class="watch-row"><span>🆕</span><div><b>${esc(r.label)}</b> ${head}<ul>${items}</ul>${hint}</div></div>`;
+  }).join('');
+  const errs = (st.errors || []).length ? `<p class="muted">⚠ Nicht alle Quellen erreichbar: ${esc(st.errors.join(' · '))}</p>` : '';
+  $('#watchResults').innerHTML = html + errs;
+}
+$('#btnWatchNow').onclick = async () => {
+  $('#watchResults').innerHTML = '<span class="muted">Prüfe … (dauert ein paar Sekunden)</span>';
+  try { const st = await api('/api/watch/check', {}); state.watch = Object.assign(state.watch || {}, { state: st }); renderWatch(); } catch (e) { toast(e.message, true); }
+};
+$('#btnWatchSave').onclick = async () => {
+  const terms = $('#watchTerms').value.split(/\r?\n/).map((t) => t.trim()).filter(Boolean).map((t) => ({ term: t, label: t }));
+  $('#watchResults').innerHTML = '<span class="muted">Speichere und prüfe …</span>';
+  try { await api('/api/watch/terms', { terms }); await loadWatch(true); } catch (e) { toast(e.message, true); }
+};
+$('#btnWatchBadge').onclick = () => showView('models');
+setTimeout(() => loadWatch(false), 3000);

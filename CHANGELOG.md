@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+- **Modell-Wächter:** Die Suite prüft beim Start und alle 6 Stunden, ob es ein Qwen4-Coding-Modell gibt – in der offiziellen Strata-Modellliste und bei Hugging Face (Qwen, Strata-Pakete, ISTA-DASLab). Bei einem Fund erscheint oben „🧠 Neues Modell!“, Details stehen im Tab „Modelle“
+- Suchbegriffe sind änderbar (z. B. weitere Modelle beobachten), „Jetzt prüfen“ per Knopf
+
 ## 1.2.0
 - **Modell-Schnellwechsel im Chat:** In der Modellauswahl stehen alle installierten Strata-Modelle. Wählst du ein anderes und schickst eine Nachricht, beendet die Suite Strata, startet es mit dem gewählten Modell neu und reicht deine Nachricht danach weiter (1–3 Minuten, Fortschritt unten rechts)
 - **Strata startet automatisch:** Ist Strata aus und du schreibst im Chat, startet die Suite es von selbst

@@ -758,6 +758,73 @@ function selfUpdate(say) {
 setTimeout(() => checkUpdate().catch(() => { }), 8000);
 setInterval(() => checkUpdate().catch(() => { }), 3 * 3600e3);
 
+// ------------------------------------------------------------------ Modell-Waechter (z. B. "gibt es ein Qwen4-Coding-Modell?")
+// Prueft beim Start und alle 6 Stunden: Strata-Modellliste (was Strata laden kann) und Hugging Face (was veroeffentlicht wurde).
+// Ein Suchbegriff passt, wenn ALLE seine Woerter vorkommen (Gross/Klein egal), z. B. "Qwen4 Coder".
+const WATCH_DEFAULT = [{ term: 'Qwen4 Coder', label: 'Qwen4 Coding-Modell' }];
+const WATCH_HF_AUTHORS = [
+  { author: 'Qwen', what: 'offiziell von Qwen (Alibaba) veroeffentlicht' },
+  { author: 'strata-engine', what: 'als fertiges Strata-Paket' },
+  { author: 'ISTA-DASLab', what: 'von ISTA-DASLab (machen die empfohlenen Strata-Versionen, auch den jetzigen Coder)' },
+];
+const STRATA_DOCS = ['https://raw.githubusercontent.com/Niko1221/Strata/main/README.md', 'https://raw.githubusercontent.com/Niko1221/Strata/main/docs/MODELS.md'];
+function getText(url, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    https.get(url, { headers: { 'User-Agent': 'strata-suite', Accept: '*/*' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects < 5) { res.resume(); return resolve(getText(new URL(res.headers.location, url).toString(), redirects + 1)); }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode + ' bei ' + url)); }
+      let b = ''; res.setEncoding('utf8'); res.on('data', (d) => b += d); res.on('end', () => resolve(b));
+    }).on('error', reject).setTimeout(30000, function () { this.destroy(new Error('Zeitueberschreitung')); });
+  });
+}
+const watchWords = (term) => String(term || '').toLowerCase().split(/[\s,]+/).filter(Boolean);
+const watchMatch = (text, words) => { const t = String(text || '').toLowerCase(); return words.length > 0 && words.every((w) => t.includes(w)); };
+let watchRunning = false;
+async function runModelWatch(manual) {
+  if (watchRunning) return settings.modelWatch;
+  watchRunning = true;
+  try {
+    const terms = (settings.watchTerms && settings.watchTerms.length) ? settings.watchTerms : WATCH_DEFAULT;
+    const prev = settings.modelWatch || {};
+    const seen = new Set(prev.seen || []);
+    const results = []; const errors = [];
+    let docs = '';
+    for (const u of STRATA_DOCS) { try { docs += '\n' + await getText(u); } catch (e) { errors.push('Strata-Modellliste: ' + e.message); } }
+    const hf = {};
+    for (const a of WATCH_HF_AUTHORS) {
+      for (const t of terms) {
+        const q = watchWords(t.term).filter((w) => w.length > 2)[0] || t.term;
+        try {
+          const list = await getJson(`https://huggingface.co/api/models?author=${encodeURIComponent(a.author)}&search=${encodeURIComponent(q)}&limit=100`);
+          if (Array.isArray(list)) hf[a.author + '|' + t.term] = list;
+        } catch (e) { const msg = 'Hugging Face (' + a.author + '): ' + e.message; if (!errors.includes(msg)) errors.push(msg); }
+      }
+    }
+    for (const t of terms) {
+      const words = watchWords(t.term);
+      const found = [];
+      const lines = docs.split(/\r?\n/).filter((l) => watchMatch(l, words));
+      if (lines.length) found.push({ id: 'strata:' + t.term, source: 'strata', title: 'In der Strata-Modellliste', detail: lines[0].replace(/<[^>]+>/g, '').replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/[*|#`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200), url: 'https://github.com/Niko1221/Strata#models' });
+      for (const a of WATCH_HF_AUTHORS) for (const m of hf[a.author + '|' + t.term] || []) {
+        if (watchMatch(m.id || m.modelId, words)) found.push({ id: 'hf:' + (m.id || m.modelId), source: 'hf', title: m.id || m.modelId, detail: a.what, url: 'https://huggingface.co/' + (m.id || m.modelId), date: m.createdAt || m.lastModified || null });
+      }
+      for (const f of found) { f.isNew = !seen.has(f.id); seen.add(f.id); }
+      results.push({ term: t.term, label: t.label || t.term, found, strataReady: found.some((f) => f.source === 'strata' || f.id.startsWith('hf:strata-engine/')) });
+    }
+    const fresh = results.flatMap((r) => r.found.filter((f) => f.isNew).map((f) => r.label + ': ' + f.title));
+    settings.modelWatch = { checked: new Date().toISOString(), results, errors, seen: [...seen], unread: (prev.unread || 0) + fresh.length > 0 ? ((prev.unread || 0) + fresh.length) : 0 };
+    saveSettings();
+    if (fresh.length) {
+      log('Modell-Waechter: neu gefunden - ' + fresh.join('; '));
+      startJob('Modell-Wächter: Neues gefunden!', async (say) => { fresh.forEach((l) => say('🆕 ' + l)); say('Details im Tab „Modelle“.'); });
+    }
+    broadcast({ type: 'model-watch', w: settings.modelWatch });
+    return settings.modelWatch;
+  } finally { watchRunning = false; }
+}
+setTimeout(() => runModelWatch().catch((e) => log('Modell-Waechter: ' + e.message)), 20000);
+setInterval(() => runModelWatch().catch((e) => log('Modell-Waechter: ' + e.message)), 6 * 3600e3);
+
 // ------------------------------------------------------------------ Live-Kanal
 const clients = new Set();
 function broadcast(obj) { const s = 'data: ' + JSON.stringify(obj) + '\n\n'; for (const c of clients) { try { c.write(s); } catch { } } }
@@ -922,6 +989,14 @@ const routes = {
   },
   // Updates & Dienste
   'GET /api/versions': async () => versions(),
+  'GET /api/watch': async () => ({ terms: (settings.watchTerms && settings.watchTerms.length) ? settings.watchTerms : WATCH_DEFAULT, state: settings.modelWatch || null, running: watchRunning }),
+  'POST /api/watch/check': async () => runModelWatch(true),
+  'POST /api/watch/read': async () => { if (settings.modelWatch) { settings.modelWatch.unread = 0; saveSettings(); } return { ok: true }; },
+  'POST /api/watch/terms': async (b) => {
+    const terms = (Array.isArray(b.terms) ? b.terms : []).map((t) => ({ term: String(t.term || '').trim().slice(0, 80), label: String(t.label || t.term || '').trim().slice(0, 80) })).filter((t) => t.term);
+    settings.watchTerms = terms.length ? terms : null; saveSettings();
+    return runModelWatch(true);
+  },
   'POST /api/update': async (b) => {
     const what = b.what || 'addons';
     const title = { all: 'Alles aktualisieren', strata: 'Strata aktualisieren', opencode: 'OpenCode aktualisieren' }[what] || 'Agenten & Plugins aktualisieren';

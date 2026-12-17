@@ -213,3 +213,12 @@ dialog h2 { margin: 0 0 10px; font-size: 18px; }
 .start-mini { background: linear-gradient(135deg, #1f8f5a, #2bb673); border-color: transparent; color: #fff; }
 .cloud-row { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
 .cloud-row small { color: var(--muted); }
+
+/* ---------- Modell-Wächter ---------- */
+.watch-badge { background: linear-gradient(135deg, #36d1c4, #4b8bff); border-color: transparent; color: #04141a; font-weight: 700; animation: glow2 2s ease-in-out infinite; }
+@keyframes glow2 { 50% { box-shadow: 0 0 14px #36d1c488; } }
+.watch-card { margin-bottom: 14px; }
+.watch-row { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.watch-row:first-child { border-top: 0; }
+.watch-row ul { margin: 6px 0; padding-left: 18px; font-size: 12.5px; }
+.watch-row a { color: #9cc3ff; }
