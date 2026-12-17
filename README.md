@@ -19,7 +19,7 @@ Die Suite prüft beim Start und danach alle paar Stunden, ob es hier ein neueres
 - **Agent-Chat** pro Projekt: OpenCode mit Websuche, Recherche-, Tester- und GitHub-Agent
 - **Projekte:** lokale Liste, GitHub-Repos per Klick herunterladen und hochladen. Dateien, die nach Passwörtern oder Schlüsseln aussehen, werden dabei blockiert.
 - **Agenten & Plugins:** Katalog, ein- und ausschalten, eigene anlegen, per Klick aktualisieren
-- **Modelle:** installieren, wechseln, löschen
+- **Modelle:** installieren, wechseln, löschen. Gewechselt werden kann auch direkt in der Modellauswahl im Chat: Die Suite startet Strata dann mit dem gewählten Modell neu.
 - **Heimnetz-API:** OpenAI-kompatibel mit API-Key, Adressen zum Kopieren
 - **Herunterfahren:** beendet Agenten, Strata und die Oberfläche sauber
 - **Deinstallieren** über Windows „Apps“. Projekte und Modelle können dabei erhalten bleiben.

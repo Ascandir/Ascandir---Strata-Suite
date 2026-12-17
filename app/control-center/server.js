@@ -361,36 +361,50 @@ async function strataStart(say) {
   await connectOpencode(say);
   broadcast({ type: 'network-changed' });
 }
-// Strata schreibt sich im neuen OpenCode-Format ("providers") ein. Die Chat-Oberflaeche (OpenCode-Server) liest aber
-// nur das alte Format ("provider") - deshalb spiegeln wir den Eintrag. Ausserdem: Cloud-Modelle sperren, solange nicht erlaubt.
+// ---------------------------------------------------------------- Agenten-Konfiguration fuer Strata
+// Der Chat (OpenCode) spricht nie direkt mit Strata, sondern mit dem Vermittler dieser Suite (/strata-proxy/v1).
+// Vorteile: alle installierten Modelle stehen im Chat zur Wahl; waehlt man ein anderes, startet die Suite Strata
+// mit diesem Modell neu und reicht die Nachricht danach weiter. Ist Strata aus, startet es beim Senden automatisch.
+// Die Konfiguration bleibt dabei gleich - der Agent muss fuer einen Modellwechsel nicht neu gestartet werden.
+const chatId = (family, model) => `${family}-${model}`.toLowerCase().replace(/[^a-z0-9._-]/g, '-');
+function chatModelLabel(family, model) {
+  const m = MODELS.find((x) => x.family === family && x.model === model);
+  return (m ? m.label : `${family} ${model}`) + ' (Strata, local)';
+}
 function normalizeOcConfig(cfg) {
-  const v2 = cfg.providers && cfg.providers.strata;
-  if (v2) {
-    const st = v2.settings || {};
-    // Strata haengt bei jedem Modellwechsel ein weiteres Modell an - nur das aktuell eingestellte behalten
-    const cur = String(cfg.model || '').replace(/^strata\//, '');
-    if (cur && v2.models && v2.models[cur] && Object.keys(v2.models).length > 1) v2.models = { [cur]: v2.models[cur] };
+  delete cfg.providers;                       // Strata-Eintrag im neuen Format - wird durch den Vermittler ersetzt
+  const list = (settings.chatModels || []).slice();
+  if (settings.family && settings.model && !list.some((x) => x.family === settings.family && x.model === settings.model))
+    list.push({ family: settings.family, model: settings.model });
+  if (list.length) {
+    const lim = settings.strataLimit || { context: 32768, output: 8192 };
     const models = {};
-    for (const [id, m] of Object.entries(v2.models || {})) {
-      const lim = m.limit || {};
-      let name = m.name || id;
-      if (settings.model && !name.includes(settings.model)) name = name.replace(/\s*\(Strata/, ' ' + settings.model + ' (Strata');
-      models[id] = { name, tool_call: !(m.capabilities && m.capabilities.tools === false), limit: { context: lim.context || lim.input || 32768, output: lim.output || 8192 } };
-    }
+    for (const x of list) models[chatId(x.family, x.model)] = { name: chatModelLabel(x.family, x.model), tool_call: true, limit: { context: lim.context, output: lim.output } };
     if (!cfg.provider) cfg.provider = {};
-    cfg.provider.strata = { npm: '@ai-sdk/openai-compatible', name: v2.name || 'Strata (local)', options: { baseURL: st.baseURL || st.baseUrl, apiKey: st.apiKey || 'strata' }, models };
-    if (!cfg.model || !String(cfg.model).startsWith('strata/')) { const first = Object.keys(models)[0]; if (first) cfg.model = 'strata/' + first; }
+    cfg.provider.strata = { npm: '@ai-sdk/openai-compatible', name: 'Strata (local)',
+      options: { baseURL: `http://127.0.0.1:${settings.port}/strata-proxy/v1`, apiKey: 'strata-suite', timeout: 900000 }, models };
+    if (settings.family && settings.model) cfg.model = 'strata/' + chatId(settings.family, settings.model);
   }
+  if (settings.compaction) cfg.compaction = settings.compaction;
   if (settings.allowCloud) delete cfg.enabled_providers;
   else cfg.enabled_providers = ['strata'];
   return cfg;
 }
+// Teile, bei deren Aenderung der Agent neu laden muss (Modell-Voreinstellung und Kompaktierung gehoeren nicht dazu)
+const ocShape = (c) => JSON.stringify({ p: c.provider, e: c.enabled_providers || null, m: c.mcp || null });
 function applyOcConfig() {
   const cfg = readJson(P.ocJson, null); if (!cfg) return false;
-  const before = JSON.stringify(cfg);
+  const before = JSON.stringify(cfg), shape = ocShape(cfg);
   normalizeOcConfig(cfg);
   if (JSON.stringify(cfg) === before) return false;
-  writeJson(P.ocJson, cfg); return true;
+  writeJson(P.ocJson, cfg);
+  return ocShape(cfg) !== shape;
+}
+async function refreshChatModels() {
+  if (!TOOLS.has.strata) return;
+  const st = await Promise.all(modelList().map(modelStatus));
+  settings.chatModels = st.filter((m) => m.installed).map((m) => ({ family: m.family, model: m.model }));
+  saveSettings();
 }
 async function strataStop(say) { say('Beende Strata ...'); await strata(['launch', '--stop'], { onLine: say, timeout: 120000 }); }
 async function connectOpencode(say) {
@@ -409,12 +423,17 @@ async function connectOpencode(say) {
   if (!hadOc) { try { fs.rmSync(userOc, { recursive: true, force: true }); } catch { } }
   if (!hadRoot) { try { if (!fs.readdirSync(userRoot).length) fs.rmdirSync(userRoot); } catch { } }
   if (!fresh) throw new Error('Strata hat keine Einstellungen fuer den Agenten geschrieben.');
-  fresh.mcp = before.mcp || fresh.mcp;
-  normalizeOcConfig(fresh);
-  if (JSON.stringify(fresh) !== JSON.stringify(before)) {
-    writeJson(P.ocJson, fresh);
-    if (oc) await ocRestart(say);
-  }
+  // Aus dem Strata-Eintrag nur die Eckdaten merken - der Chat spricht ueber den Vermittler
+  const v2 = fresh.providers && fresh.providers.strata;
+  const served = String(fresh.model || '').replace(/^strata\//, '');
+  const sm = v2 && v2.models && (v2.models[served] || Object.values(v2.models)[0]);
+  if (served) settings.servedModelId = served;
+  if (sm && sm.limit) settings.strataLimit = { context: sm.limit.context || sm.limit.input || 32768, output: sm.limit.output || 8192 };
+  if (fresh.compaction) settings.compaction = fresh.compaction;
+  saveSettings();
+  await refreshChatModels();
+  const restart = applyOcConfig();
+  if (restart && oc) await ocRestart(say);
 }
 function strataFetch(p) {
   return new Promise((resolve) => {
@@ -607,7 +626,61 @@ async function useModel(family, model, say) {
   broadcast({ type: 'info-changed' });
   await strataStop(say);
   await strataStart(say);
-  broadcast({ type: 'models-changed' });
+  broadcast({ type: 'models-changed' }); broadcast({ type: 'info-changed' });
+}
+// Fuer den Vermittler: sorgt dafuer, dass Strata mit genau diesem Modell laeuft (wartet auf laufende Wechsel)
+let switching = null;
+async function ensureStrataModel(family, model) {
+  for (let i = 0; i < 3; i++) {
+    if (switching) { try { await switching; } catch { } continue; }
+    const s = await strataFetch('/status');
+    const up = !!(s && s.status === 200);
+    if (up && settings.family === family && settings.model === model) return;
+    const title = up ? `Modell: ${chatModelLabel(family, model)} (aus dem Chat)` : 'Strata starten (aus dem Chat)';
+    const job = startJob(title, async (say) => {
+      if (!up && settings.family === family && settings.model === model) await strataStart(say);
+      else await useModel(family, model, say);
+    });
+    switching = new Promise((resolve, reject) => {
+      const t = setInterval(() => { if (job.state !== 'running') { clearInterval(t); job.state === 'done' ? resolve() : reject(new Error(job.lines.slice(-1)[0] || 'Fehler')); } }, 300);
+    }).finally(() => { switching = null; });
+    await switching;
+    return;
+  }
+}
+// Vermittler: /strata-proxy/v1/... -> Strata
+async function strataProxy(req, res, url) {
+  const sub = url.pathname.replace(/^\/strata-proxy/, '') || '/';
+  const list = (settings.chatModels || []).concat(settings.family ? [{ family: settings.family, model: settings.model }] : []);
+  if (req.method === 'GET' && /\/models\/?$/.test(sub)) {
+    const data = list.map((x) => ({ id: chatId(x.family, x.model), object: 'model', owned_by: 'strata' }));
+    return send(res, 200, { object: 'list', data });
+  }
+  const chunks = []; for await (const c of req) chunks.push(c);
+  let raw = Buffer.concat(chunks);
+  let wanted = null;
+  if (raw.length && /json/i.test(req.headers['content-type'] || '')) {
+    try {
+      const j = JSON.parse(raw.toString('utf8'));
+      wanted = list.find((x) => chatId(x.family, x.model) === String(j.model || '').toLowerCase()) || null;
+      if (!wanted && settings.family) wanted = { family: settings.family, model: settings.model };
+      if (wanted) {
+        try { await ensureStrataModel(wanted.family, wanted.model); }
+        catch (e) { return send(res, 503, { error: { message: 'Strata konnte nicht gestartet werden: ' + e.message, type: 'strata_unavailable' } }); }
+        if (settings.servedModelId) j.model = settings.servedModelId;
+        raw = Buffer.from(JSON.stringify(j));
+      }
+    } catch { /* kein JSON - unveraendert weiterreichen */ }
+  }
+  const headers = { 'content-type': req.headers['content-type'] || 'application/json', 'content-length': raw.length, accept: req.headers.accept || '*/*' };
+  if (strataKey) headers.authorization = 'Bearer ' + strataKey;
+  const up = http.request({ host: '127.0.0.1', port: settings.strataPort, path: sub + (url.search || ''), method: req.method, headers }, (r) => {
+    const h = Object.assign({}, r.headers); delete h['content-length'];
+    res.writeHead(r.statusCode, h); r.pipe(res);
+  });
+  up.on('error', (e) => { if (!res.headersSent) send(res, 502, { error: { message: 'Strata nicht erreichbar: ' + e.message, type: 'strata_unavailable' } }); else res.end(); });
+  req.on('close', () => { if (!res.writableEnded) up.destroy(); });
+  up.end(raw);
 }
 
 // ------------------------------------------------------------------ Updates
@@ -837,6 +910,7 @@ const routes = {
     const m = modelList().find((x) => x.family === b.family && x.model === b.model); if (!m) throw new Error('Unbekanntes Modell');
     return jobStart('Modell loeschen: ' + m.label, async (say) => {
       await deleteModel(m, say);
+      await refreshChatModels(); if (applyOcConfig() && oc) await ocRestart(say);
       if (m.custom) { settings.extraModels = (settings.extraModels || []).filter((e) => !(e.family === m.family && e.model === m.model)); saveSettings(); }
       broadcast({ type: 'models-changed' });
     });
@@ -884,6 +958,7 @@ const routes = {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (req.method !== 'GET') { const o = req.headers.origin; if (o && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(o)) { res.writeHead(403); return res.end(); } }
+  if (url.pathname.startsWith('/strata-proxy/')) { if (req.headers.origin) { res.writeHead(403); return res.end(); } return strataProxy(req, res, url).catch((e) => { log('Vermittler-Fehler', e.message); if (!res.headersSent) send(res, 500, { error: { message: e.message } }); }); }
   if (url.pathname === '/api/live') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
     res.write('retry: 1000\n\n'); clients.add(res);
@@ -909,7 +984,10 @@ server.listen(settings.port, '127.0.0.1', async () => {
   try { for (const f of fs.readdirSync(P.temp)) if (/setup.*\.exe$/i.test(f)) { try { fs.unlinkSync(path.join(P.temp, f)); } catch { } } } catch { }
   log(`Strata Suite ${VERSION} laeuft auf http://127.0.0.1:${settings.port}  (Ordner ${ROOT})`);
   if (!settings.setupDone) { runSetup(); return; }      // Ersteinrichtung startet von selbst
-  try { if (applyOcConfig()) log('Agenten-Einstellungen angepasst (Strata im Chat sichtbar, Cloud-Sperre).'); } catch (e) { log('Konnte Agenten-Einstellungen nicht anpassen: ' + e.message); }
+  try {
+    if (!settings.chatModels) await refreshChatModels();
+    applyOcConfig();
+  } catch (e) { log('Konnte Agenten-Einstellungen nicht anpassen: ' + e.message); }
   if (TOOLS.has.opencode) startJob('Agent starten', ocStart);
   if (TOOLS.has.strata) readStrataKey().catch(() => { });
 });

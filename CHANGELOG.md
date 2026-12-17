@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+- **Modell-Schnellwechsel im Chat:** In der Modellauswahl stehen alle installierten Strata-Modelle. Wählst du ein anderes und schickst eine Nachricht, beendet die Suite Strata, startet es mit dem gewählten Modell neu und reicht deine Nachricht danach weiter (1–3 Minuten, Fortschritt unten rechts)
+- **Strata startet automatisch:** Ist Strata aus und du schreibst im Chat, startet die Suite es von selbst
+- Der Agent muss für einen Modellwechsel nicht mehr neu geladen werden – laufende Sitzungen bleiben erhalten
+
 ## 1.1.2
 - Modell-Auswahl im Chat: Strata-Modell erschien doppelt (Strata merkt sich jedes früher genutzte Modell). Jetzt steht nur das aktive Modell drin, mit Größe im Namen (z. B. „Qwen3.8-Flash-Next IQ2_XS (Strata, local)“)
 
