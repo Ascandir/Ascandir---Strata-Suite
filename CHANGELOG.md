@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+- **Strata erscheint jetzt im Chat:** Strata trägt sich im neuen OpenCode-Format ein, der Chat liest aber das alte – die Suite trägt Strata jetzt in beiden Formaten ein (auch bei bestehenden Installationen, automatisch beim Start)
+- **Nur Strata als Standard:** Die kostenlosen Cloud-Modelle von OpenCode (z. B. „Big Pickle“) sind gesperrt, damit der Agent nie still in die Cloud ausweicht. Unter Einstellungen → „KI für den Agenten“ kannst du sie bewusst erlauben
+- **Hinweis im Chat**, wenn Strata aus ist – mit Start-Knopf
+- **Hochladen** holt vorher automatisch den neuesten Stand von GitHub (keine Konflikte mehr, wenn am selben Branch woanders etwas geändert wurde)
+
 ## 1.1.0
 - Neuer Name: **Ascandir - Strata Suite** (vorher „Strata Control Center“) – eine bestehende Installation wird beim Update übernommen
 - **Ein-Klick-Updater:** Die Suite prüft GitHub auf neue Versionen, zeigt oben „⬆ Update“ und installiert das Update per Klick – Strata läuft dabei weiter

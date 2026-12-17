@@ -50,7 +50,9 @@ function onStrata(s) {
   drawSpark();
   renderStatusChips();
   renderStrataButton();
+  $('#strataWarn').hidden = !!(s.up || s.starting || !state.current);
 }
+$('#btnWarnStart').onclick = () => $('#btnStrata').click();
 function renderStrataButton() {
   const s = state.strata, b = $('#btnStrata'), st = state.info && state.info.settings;
   if (!state.info || !state.info.tools.strata) { b.className = 'btn strata-btn wait'; b.disabled = true; b.textContent = 'Strata wird eingerichtet …'; return; }
@@ -401,6 +403,7 @@ async function loadInfo() {
   $('#curModel').textContent = s.model ? s.family + ' ' + s.model : 'noch keins gewählt';
   $('#rootInfo').textContent = 'Ordner: ' + state.info.root + ' · Version ' + state.info.version;
   renderStatusChips(); renderStrataButton();
+  $('#cloudToggle').checked = !!s.allowCloud;
   if (!s.wizardDone && !state.wizardShown) { state.wizardShown = true; showView('setup'); }
 }
 $('#btnAgentRestart').onclick = () => api('/api/agent/restart', {}).catch((e) => toast(e.message, true));
@@ -558,3 +561,14 @@ function onSelfUpdate(from, to) {
   }, 2000);
 }
 setTimeout(() => checkSuiteUpdate(false), 2500);
+
+// ------------------------------------------------------------------ Cloud-Modelle erlauben / nur Strata
+$('#cloudToggle').onchange = async (e) => {
+  const on = e.target.checked;
+  if (on) {
+    const v = await dialog('<h2>Cloud-Modelle erlauben?</h2><p class="muted">Dann kannst du im Chat auch die kostenlosen Online-Modelle von OpenCode wählen (z. B. „Big Pickle“). Dein Code und deine Anweisungen werden dabei an deren Server geschickt – bei den Gratis-Modellen dürfen die Daten laut Anbieter auch zur Verbesserung der Modelle genutzt werden.</p>',
+      [['Abbrechen', ''], ['Erlauben', 'ok', 'primary']]);
+    if (v !== 'ok') { e.target.checked = false; return; }
+  }
+  try { await api('/api/cloud', { on }); toast(on ? 'Cloud-Modelle sind jetzt im Chat wählbar' : 'Der Agent nutzt jetzt nur noch Strata'); } catch (err) { toast(err.message, true); e.target.checked = !on; }
+};

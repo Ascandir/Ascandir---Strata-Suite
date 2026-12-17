@@ -84,6 +84,7 @@
         <button class="btn small ghost" id="btnExplorer" disabled title="Ordner im Explorer öffnen">📁</button>
         <button class="btn small ghost" id="btnPopout" disabled title="Chat in eigenem Tab öffnen">↗</button>
       </div>
+      <div class="strata-warn" id="strataWarn" hidden>⚠ Strata ist aus – der Agent kann gerade nicht antworten. <button class="btn small start-mini" id="btnWarnStart">▶ Strata starten</button></div>
       <div class="chat-frame">
         <div class="placeholder" id="chatPlaceholder">
           <h2>Willkommen, Tim 👋</h2>
@@ -168,6 +169,12 @@
             <p><b>Foundry-Modul / eigene Tools:</b> OpenAI-kompatible Adresse <code>…/v1/chat/completions</code>, Header <code>Authorization: Bearer &lt;Key&gt;</code>.</p>
             <p>Beim ersten Start fragt Windows evtl., ob Strata ins Netzwerk darf – dort <b>Private Netzwerke</b> erlauben.</p>
           </details>
+        </div>
+        <div class="card">
+          <h3>KI für den Agenten</h3>
+          <label class="cloud-row"><span class="switch"><input type="checkbox" id="cloudToggle"><span></span></span>
+            <span><b>Cloud-Modelle erlauben</b><br><small>Aus (empfohlen): Der Agent nutzt nur dein lokales Strata – nichts verlässt deinen PC.
+            An: Im Chat stehen zusätzlich die kostenlosen Cloud-Modelle von OpenCode zur Wahl. Code und Anweisungen gehen dann an den Anbieter, bei den Gratis-Modellen evtl. auch zum Training.</small></span></label>
         </div>
         <div class="card">
           <h3>Dienste &amp; Wartung</h3>

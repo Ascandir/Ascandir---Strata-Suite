@@ -207,3 +207,9 @@ dialog h2 { margin: 0 0 10px; font-size: 18px; }
 @keyframes glow { 50% { box-shadow: 0 0 14px #f5b74e88; } }
 .suite-update { background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .upd-avail { color: #f5c77a; }
+
+/* ---------- Strata aus / Cloud-Schalter ---------- */
+.strata-warn { background: #2a2210; border-bottom: 1px solid #4a3c17; color: #f0d08c; padding: 7px 14px; font-size: 13px; display: flex; align-items: center; gap: 10px; }
+.start-mini { background: linear-gradient(135deg, #1f8f5a, #2bb673); border-color: transparent; color: #fff; }
+.cloud-row { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.cloud-row small { color: var(--muted); }

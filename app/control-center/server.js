@@ -361,6 +361,32 @@ async function strataStart(say) {
   await connectOpencode(say);
   broadcast({ type: 'network-changed' });
 }
+// Strata schreibt sich im neuen OpenCode-Format ("providers") ein. Die Chat-Oberflaeche (OpenCode-Server) liest aber
+// nur das alte Format ("provider") - deshalb spiegeln wir den Eintrag. Ausserdem: Cloud-Modelle sperren, solange nicht erlaubt.
+function normalizeOcConfig(cfg) {
+  const v2 = cfg.providers && cfg.providers.strata;
+  if (v2) {
+    const st = v2.settings || {};
+    const models = {};
+    for (const [id, m] of Object.entries(v2.models || {})) {
+      const lim = m.limit || {};
+      models[id] = { name: m.name || id, tool_call: !(m.capabilities && m.capabilities.tools === false), limit: { context: lim.context || lim.input || 32768, output: lim.output || 8192 } };
+    }
+    if (!cfg.provider) cfg.provider = {};
+    cfg.provider.strata = { npm: '@ai-sdk/openai-compatible', name: v2.name || 'Strata (local)', options: { baseURL: st.baseURL || st.baseUrl, apiKey: st.apiKey || 'strata' }, models };
+    if (!cfg.model || !String(cfg.model).startsWith('strata/')) { const first = Object.keys(models)[0]; if (first) cfg.model = 'strata/' + first; }
+  }
+  if (settings.allowCloud) delete cfg.enabled_providers;
+  else cfg.enabled_providers = ['strata'];
+  return cfg;
+}
+function applyOcConfig() {
+  const cfg = readJson(P.ocJson, null); if (!cfg) return false;
+  const before = JSON.stringify(cfg);
+  normalizeOcConfig(cfg);
+  if (JSON.stringify(cfg) === before) return false;
+  writeJson(P.ocJson, cfg); return true;
+}
 async function strataStop(say) { say('Beende Strata ...'); await strata(['launch', '--stop'], { onLine: say, timeout: 120000 }); }
 async function connectOpencode(say) {
   // "strata connect" schreibt nach ~/.config/opencode - wir uebernehmen das Ergebnis in den Programmordner und raeumen auf
@@ -379,6 +405,7 @@ async function connectOpencode(say) {
   if (!hadRoot) { try { if (!fs.readdirSync(userRoot).length) fs.rmdirSync(userRoot); } catch { } }
   if (!fresh) throw new Error('Strata hat keine Einstellungen fuer den Agenten geschrieben.');
   fresh.mcp = before.mcp || fresh.mcp;
+  normalizeOcConfig(fresh);
   if (JSON.stringify(fresh) !== JSON.stringify(before)) {
     writeJson(P.ocJson, fresh);
     if (oc) await ocRestart(say);
@@ -754,6 +781,13 @@ const routes = {
         const r = await gh(['repo', 'create', repo, b.public ? '--public' : '--private', '--source', dir, '--remote', 'origin', '--push'], { cwd: dir, onLine: say });
         if (r.code !== 0) throw new Error('Repo konnte nicht angelegt werden.');
       } else {
+        const br = (await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).out.trim();
+        const has = await git(dir, ['ls-remote', '--exit-code', '--heads', 'origin', br]);
+        if (has.code === 0) {
+          say('Hole zuerst den neuesten Stand von GitHub ...');
+          const pl = await git(dir, ['pull', '--rebase', '--autostash', 'origin', br], { onLine: say });
+          if (pl.code !== 0) { await git(dir, ['rebase', '--abort']); throw new Error('Deine Aenderungen passen nicht automatisch zum Stand auf GitHub (Konflikt). Bitte den Agenten bitten: "Hole den Stand von GitHub und loese die Konflikte".'); }
+        }
         say('Lade hoch nach ' + remote.out.trim() + ' ...');
         const r = await git(dir, ['push', '-u', 'origin', 'HEAD'], { onLine: say });
         if (r.code !== 0) throw new Error('Hochladen fehlgeschlagen (siehe oben).');
@@ -820,6 +854,11 @@ const routes = {
     });
   },
   'POST /api/agent/restart': async () => jobStart('Agent neu laden', ocRestart),
+  'POST /api/cloud': async (b) => {
+    settings.allowCloud = !!b.on; saveSettings();
+    applyOcConfig();
+    return jobStart(b.on ? 'Cloud-Modelle erlauben' : 'Nur Strata verwenden', async (say) => { if (oc) await ocRestart(say); broadcast({ type: 'info-changed' }); });
+  },
   'GET /api/update/check': async (q) => { try { return await checkUpdate(q.force === '1'); } catch (e) { return { current: VERSION, available: false, error: 'Update-Pruefung fehlgeschlagen: ' + e.message }; } },
   'POST /api/update/self': async () => { if (!IS_WIN) throw new Error('Nur unter Windows'); return jobStart('Strata Suite aktualisieren', selfUpdate); },
   'POST /api/shutdown': async () => {
@@ -865,6 +904,7 @@ server.listen(settings.port, '127.0.0.1', async () => {
   try { for (const f of fs.readdirSync(P.temp)) if (/setup.*\.exe$/i.test(f)) { try { fs.unlinkSync(path.join(P.temp, f)); } catch { } } } catch { }
   log(`Strata Suite ${VERSION} laeuft auf http://127.0.0.1:${settings.port}  (Ordner ${ROOT})`);
   if (!settings.setupDone) { runSetup(); return; }      // Ersteinrichtung startet von selbst
+  try { if (applyOcConfig()) log('Agenten-Einstellungen angepasst (Strata im Chat sichtbar, Cloud-Sperre).'); } catch (e) { log('Konnte Agenten-Einstellungen nicht anpassen: ' + e.message); }
   if (TOOLS.has.opencode) startJob('Agent starten', ocStart);
   if (TOOLS.has.strata) readStrataKey().catch(() => { });
 });
