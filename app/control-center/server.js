@@ -367,10 +367,15 @@ function normalizeOcConfig(cfg) {
   const v2 = cfg.providers && cfg.providers.strata;
   if (v2) {
     const st = v2.settings || {};
+    // Strata haengt bei jedem Modellwechsel ein weiteres Modell an - nur das aktuell eingestellte behalten
+    const cur = String(cfg.model || '').replace(/^strata\//, '');
+    if (cur && v2.models && v2.models[cur] && Object.keys(v2.models).length > 1) v2.models = { [cur]: v2.models[cur] };
     const models = {};
     for (const [id, m] of Object.entries(v2.models || {})) {
       const lim = m.limit || {};
-      models[id] = { name: m.name || id, tool_call: !(m.capabilities && m.capabilities.tools === false), limit: { context: lim.context || lim.input || 32768, output: lim.output || 8192 } };
+      let name = m.name || id;
+      if (settings.model && !name.includes(settings.model)) name = name.replace(/\s*\(Strata/, ' ' + settings.model + ' (Strata');
+      models[id] = { name, tool_call: !(m.capabilities && m.capabilities.tools === false), limit: { context: lim.context || lim.input || 32768, output: lim.output || 8192 } };
     }
     if (!cfg.provider) cfg.provider = {};
     cfg.provider.strata = { npm: '@ai-sdk/openai-compatible', name: v2.name || 'Strata (local)', options: { baseURL: st.baseURL || st.baseUrl, apiKey: st.apiKey || 'strata' }, models };

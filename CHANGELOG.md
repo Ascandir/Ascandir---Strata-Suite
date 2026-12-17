@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.2
+- Modell-Auswahl im Chat: Strata-Modell erschien doppelt (Strata merkt sich jedes früher genutzte Modell). Jetzt steht nur das aktive Modell drin, mit Größe im Namen (z. B. „Qwen3.8-Flash-Next IQ2_XS (Strata, local)“)
+
 ## 1.1.1
 - **Strata erscheint jetzt im Chat:** Strata trägt sich im neuen OpenCode-Format ein, der Chat liest aber das alte – die Suite trägt Strata jetzt in beiden Formaten ein (auch bei bestehenden Installationen, automatisch beim Start)
 - **Nur Strata als Standard:** Die kostenlosen Cloud-Modelle von OpenCode (z. B. „Big Pickle“) sind gesperrt, damit der Agent nie still in die Cloud ausweicht. Unter Einstellungen → „KI für den Agenten“ kannst du sie bewusst erlauben
