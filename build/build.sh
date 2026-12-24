@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Baut "Ascandir-Strata-Suite-Setup-<Version>.exe" (Linux: mono + llvm-windres, Windows-Programme fuer .NET Framework 4.x)
 # Aufruf:  bash build/build.sh            -> Version aus der Datei VERSION
-# Ergebnis: dist/Ascandir-Strata-Suite-Setup-<Version>.exe
+# Ergebnis: dist/Ascandir-Strata-Suite-Setup-<Version>.exe (Windows) und dist/Ascandir-Strata-Suite-Linux.tar.gz (Linux)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VER="$(tr -d ' \r\n' < VERSION)"
@@ -32,5 +32,15 @@ mcs -nologo -sdk:4.5 -target:winexe -optimize+ -win32res:"$TMP/app.res" -resourc
     -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll \
     -out:"$OUT/Ascandir-Strata-Suite-Setup-$VER.exe" "$TMP/Setup.cs"
 
+# 4) Linux-Paket (CachyOS & Co.): wird von linux/install.sh und vom Updater geladen
+L="$TMP/linux/strata-suite"; mkdir -p "$L/linux"
+cp -r app/control-center "$L/"
+rm -rf "$L/control-center/launcher" "$L/control-center/settings.json" "$L/control-center/"*.log
+echo "$VER" > "$L/control-center/version.txt"
+cp linux/Strata-Suite.sh linux/Deinstallieren.sh "$L/"
+cp linux/update.sh linux/install.sh "$L/linux/"
+chmod 755 "$L"/*.sh "$L"/linux/*.sh
+tar --owner=0 --group=0 -czf "$OUT/Ascandir-Strata-Suite-Linux.tar.gz" -C "$TMP/linux" strata-suite
+
 ls -la "$OUT"
-echo "==> fertig: $OUT/Ascandir-Strata-Suite-Setup-$VER.exe"
+echo "==> fertig: $OUT/Ascandir-Strata-Suite-Setup-$VER.exe und $OUT/Ascandir-Strata-Suite-Linux.tar.gz"

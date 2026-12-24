@@ -39,6 +39,7 @@ jobs:
           fi
           node --check app/control-center/server.js
           node --check app/control-center/public/app.js
+          bash -n linux/install.sh linux/Strata-Suite.sh linux/update.sh linux/Deinstallieren.sh
 
       - name: Bauen
         if: steps.ver.outputs.skip != '1'
@@ -58,7 +59,7 @@ jobs:
         run: |
           TAG="v${{ steps.ver.outputs.version }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.exe --clobber
+            gh release upload "$TAG" dist/*.exe dist/*.tar.gz --clobber
           else
-            gh release create "$TAG" dist/*.exe --target "$GITHUB_SHA" --title "Ascandir - Strata Suite ${{ steps.ver.outputs.version }}" --notes-file notes.md
+            gh release create "$TAG" dist/*.exe dist/*.tar.gz --target "$GITHUB_SHA" --title "Ascandir - Strata Suite ${{ steps.ver.outputs.version }}" --notes-file notes.md
           fi

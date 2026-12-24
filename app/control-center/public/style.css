@@ -229,3 +229,20 @@ dialog h2 { margin: 0 0 10px; font-size: 18px; }
 .cat-group .model { margin-bottom: 6px; }
 .cat-group .model small { margin-top: 2px; }
 .cat-group .badge { margin-left: 4px; }
+
+/* ---- Betriebssystem-abhaengige Texte */
+body[data-os="linux"] .os-win, body:not([data-os="linux"]) .os-linux { display: none !important; }
+
+/* ---- Plugin-Suche */
+.plugin-search { margin-bottom: 14px; }
+.plugin-search .card-head small { margin-left: 8px; font-weight: 400; }
+.search-row { display: flex; gap: 8px; margin: 8px 0 6px; }
+.search-row .search { flex: 1; max-width: none; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.qchip { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.qchip:hover { color: var(--text); border-color: var(--accent); }
+#plugResults .item small.mono { display: block; margin: 2px 0 4px; word-break: break-all; }
+.mono { font-family: Consolas, "JetBrains Mono", monospace; font-size: 11.5px; }
+#plugResults .actions { display: flex; gap: 6px; align-items: center; }
+#popularList .item { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+dialog label small.muted { display: block; font-weight: 400; margin: 2px 0; }

@@ -293,10 +293,8 @@ async function loadCatalog() {
   try { catalogCache = await api('/api/catalog'); } catch (e) { catalogCache = []; }
   renderCatalog();
 }
-function renderCatalog() {
-  const f = state.catFilter;
-  const items = catalogCache.filter((i) => f === 'all' || (f === 'installed' ? i.installed : i.type === f));
-  $('#catalogList').innerHTML = items.map((i) => `
+function catalogItem(i) {
+  return `
     <div class="item ${i.installed && i.enabled ? 'on' : ''}">
       <div class="row"><b>${esc(i.name)}</b><span class="kind">${i.type === 'mcp' ? '🧩 Plugin' : '🤖 Agent'} · ${esc(i.category || '')}</span>
         ${i.installed ? `<label class="switch" title="ein/aus" style="margin-left:auto"><input type="checkbox" data-en="${esc(i.id)}" data-type="${i.type}" ${i.enabled ? 'checked' : ''}><span></span></label>` : ''}</div>
@@ -304,13 +302,24 @@ function renderCatalog() {
       <div class="actions">${i.installed
         ? `<button class="btn small ghost" data-rm="${esc(i.id)}" data-type="${i.type}">Entfernen</button>`
         : `<button class="btn small primary" data-add="${esc(i.id)}" data-type="${i.type}">＋ Installieren</button>`}</div>
-    </div>`).join('') || '<div class="empty">Nichts in dieser Ansicht.</div>';
-  $$('#catalogList [data-add]').forEach((b) => b.onclick = () => catalogAction('/api/catalog/set', { id: b.dataset.add, type: b.dataset.type, on: true }, b));
-  $$('#catalogList [data-rm]').forEach((b) => b.onclick = async () => {
+    </div>`;
+}
+function renderCatalog() {
+  const f = state.catFilter, q = ($('#catQ').value || '').trim().toLowerCase();
+  const items = catalogCache.filter((i) => (f === 'all' || (f === 'installed' ? i.installed : i.type === f)) &&
+    (!q || (i.name + ' ' + i.description + ' ' + (i.category || '') + ' ' + i.id).toLowerCase().includes(q)));
+  $('#catalogList').innerHTML = items.map(catalogItem).join('') || '<div class="empty">Nichts in dieser Ansicht.</div>';
+  const pop = catalogCache.filter((i) => i.popular).sort((a, b) => (a.installed - b.installed) || (a.type === 'mcp' ? -1 : 1) - (b.type === 'mcp' ? -1 : 1));
+  $('#popularList').innerHTML = pop.map(catalogItem).join('');
+  bindCatalog('#catalogList'); bindCatalog('#popularList');
+}
+function bindCatalog(root) {
+  $$(root + ' [data-add]').forEach((b) => b.onclick = () => catalogAction('/api/catalog/set', { id: b.dataset.add, type: b.dataset.type, on: true }, b));
+  $$(root + ' [data-rm]').forEach((b) => b.onclick = async () => {
     const v = await dialog(`<h2>„${esc(b.dataset.rm)}“ entfernen?</h2><p class="muted">Du kannst es jederzeit wieder installieren. Zum vorübergehenden Abschalten reicht der Schalter.</p>`, [['Abbrechen', ''], ['Entfernen', 'ok', 'danger']]);
     if (v === 'ok') catalogAction('/api/catalog/set', { id: b.dataset.rm, type: b.dataset.type, on: false }, b);
   });
-  $$('#catalogList [data-en]').forEach((c) => c.onchange = () => catalogAction('/api/catalog/enable', { id: c.dataset.en, type: c.dataset.type, on: c.checked }, c));
+  $$(root + ' [data-en]').forEach((c) => c.onchange = () => catalogAction('/api/catalog/enable', { id: c.dataset.en, type: c.dataset.type, on: c.checked }, c));
 }
 async function catalogAction(url, body, el) {
   el.disabled = true;
@@ -318,6 +327,50 @@ async function catalogAction(url, body, el) {
   loadCatalog();
 }
 $$('#catFilter button').forEach((b) => b.onclick = () => { state.catFilter = b.dataset.f; $$('#catFilter button').forEach((x) => x.classList.toggle('on', x === b)); renderCatalog(); });
+$('#catQ').oninput = renderCatalog;
+
+// ------------------------------------------------------------------ Plugin-Suche (offizielles MCP-Verzeichnis)
+const PLUG_SUGGEST = ['github', 'git', 'docker', 'postgres', 'sqlite', 'figma', 'blender', 'unity', 'notion', 'obsidian', 'discord', 'stripe'];
+$('#plugChips').innerHTML = '<small class="muted">Ideen:</small> ' + PLUG_SUGGEST.map((t) => `<button type="button" class="qchip" data-q="${t}">${t}</button>`).join('');
+$$('#plugChips [data-q]').forEach((b) => b.onclick = () => { $('#plugQ').value = b.dataset.q; searchPlugins(); });
+$('#plugSearchForm').onsubmit = (e) => { e.preventDefault(); searchPlugins(); };
+let plugResults = [];
+async function searchPlugins() {
+  const q = $('#plugQ').value.trim();
+  if (q.length < 2) { $('#plugResults').innerHTML = '<div class="empty">Mindestens 2 Buchstaben eingeben.</div>'; return; }
+  $('#plugResults').innerHTML = '<div class="empty">Suche im MCP-Verzeichnis …</div>';
+  let r; try { r = await api('/api/plugins/search?q=' + encodeURIComponent(q)); } catch (e) { $('#plugResults').innerHTML = `<div class="alert">Suche fehlgeschlagen: ${esc(e.message)}</div>`; return; }
+  plugResults = r.results || [];
+  const installed = new Set(catalogCache.filter((i) => i.registry).map((i) => i.registry));
+  if (!plugResults.length) { $('#plugResults').innerHTML = `<div class="empty">Nichts gefunden für „${esc(q)}“. Versuch es auf Englisch (z. B. „database“ statt „Datenbank“).</div>`; return; }
+  $('#plugResults').innerHTML = `<p class="muted">${plugResults.length} Treffer · Plugins stammen von Dritten und laufen mit deinen Rechten – installiere nur, was du brauchst und dem du vertraust.</p><div class="cat-grid">` +
+    plugResults.map((p, n) => `
+    <div class="item ${installed.has(p.name) ? 'on' : ''}">
+      <div class="row"><b>${esc(p.title)}</b><span class="kind">🧩 ${p.kind === 'remote' ? 'online' : p.kind === 'npm' ? 'npm' : p.kind === 'pypi' ? 'Python' : '–'}${p.version ? ' · v' + esc(p.version) : ''}</span></div>
+      <small class="muted mono">${esc(p.name)}</small>
+      <p>${esc(p.description || 'Keine Beschreibung.')}</p>
+      ${p.inputs.some((i) => i.required) ? '<div class="note">🔑 braucht einen Zugang/Schlüssel des Anbieters</div>' : ''}
+      ${!p.installable ? `<div class="note">ℹ ${esc(p.reason || 'nicht direkt installierbar')}</div>` : ''}
+      <div class="actions">${p.repo ? `<a class="btn small ghost" href="${esc(p.repo)}" target="_blank" rel="noopener">Quelle ↗</a>` : ''}
+        ${installed.has(p.name) ? '<span class="badge ok">installiert</span>' : p.installable ? `<button class="btn small primary" data-pi="${n}">＋ Installieren</button>` : ''}</div>
+    </div>`).join('') + '</div>';
+  $$('#plugResults [data-pi]').forEach((b) => b.onclick = () => installPlugin(plugResults[Number(b.dataset.pi)], b));
+}
+async function installPlugin(p, btn) {
+  const fields = p.inputs.map((i, n) => `<label>${esc(i.label)}${i.required ? ' *' : ' <small>(optional)</small>'}
+      ${i.description ? `<small class="muted">${esc(i.description)}</small>` : ''}
+      <input id="pin${n}" type="${i.secret ? 'password' : 'text'}" value="${esc(i.def || '')}" autocomplete="off"></label>`).join('');
+  const v = await dialog(`<h2>„${esc(p.title)}“ installieren?</h2>
+    <p class="muted">${esc(p.description)}</p>
+    <p class="muted">Läuft ${esc(p.where || '')}: <code>${esc(p.target || '')}</code></p>
+    ${fields ? '<p class="muted">Der Anbieter braucht diese Angaben. Sie werden nur in deinem Programmordner gespeichert (Agenten-Einstellungen).</p>' + fields : ''}
+    <div class="warn-note">Tipp: Jedes Plugin bringt Werkzeuge mit – zu viele machen lokale Modelle langsamer und unsicherer. Schalte es aus, wenn du es nicht brauchst.</div>`,
+    [['Abbrechen', ''], ['＋ Installieren', 'ok', 'primary']]);
+  if (v !== 'ok') return;
+  const values = {}; p.inputs.forEach((i, n) => { const el = document.getElementById('pin' + n); if (el) values[i.key] = el.value; });
+  btn.disabled = true;
+  try { await api('/api/plugins/install', { name: p.name, values }); toast('„' + p.title + '“ wird eingerichtet …'); } catch (e) { toast(e.message, true); btn.disabled = false; }
+}
 
 async function loadAgents() {
   try { agentsLive = await api('/api/agents'); } catch { agentsLive = { agents: [], mcp: {} }; }
@@ -402,11 +455,17 @@ async function loadInfo() {
   $('#rootInfo').textContent = 'Ordner: ' + state.info.root + ' · Version ' + state.info.version;
   renderStatusChips(); renderStrataButton();
   $('#cloudToggle').checked = !!s.allowCloud;
+  document.body.dataset.os = state.info.os || 'windows';
+  $$('input[name=vram]').forEach((r) => r.checked = Number(r.value) === Number(s.vramReserveMib || 0));
   if (!s.wizardDone && !state.wizardShown) { state.wizardShown = true; showView('setup'); }
 }
 $('#btnAgentRestart').onclick = () => api('/api/agent/restart', {}).catch((e) => toast(e.message, true));
 $('#btnRepair').onclick = () => { api('/api/setup/run', {}).catch((e) => toast(e.message, true)); showView('setup'); };
 $('#btnOpenRoot').onclick = () => api('/api/projects/explorer', { root: true }).catch((e) => toast(e.message, true));
+$('#btnTerminal').onclick = () => api('/api/terminal', {}).then(() => toast('Terminal wird geöffnet')).catch((e) => toast(e.message, true));
+$$('input[name=vram]').forEach((r) => r.onchange = async () => {
+  try { await api('/api/gpu', { vramReserveMib: Number(r.value) }); toast(Number(r.value) ? `Strata lässt ${Number(r.value) / 1024} GB Grafikspeicher frei` : 'Keine Grafikspeicher-Reserve'); loadInfo(); } catch (e) { toast(e.message, true); }
+});
 $('#btnStrataUi').onclick = () => state.info && window.open(state.info.strataUrl, '_blank');
 $('#btnOcUi').onclick = () => state.info && window.open(state.info.opencodeUrl, '_blank');
 
@@ -468,7 +527,7 @@ function renderGh() {
     $('#btnGhOpen').onclick = () => window.open(L.url, '_blank');
     return;
   }
-  box.innerHTML = `${L.state === 'failed' ? `<div class="alert">Anmeldung hat nicht geklappt: ${esc(L.error || '')}<br>Probier es nochmal – oder öffne im Programmordner <b>Terminal.cmd</b> und gib <code>gh auth login</code> ein.</div>` : ''}
+  box.innerHTML = `${L.state === 'failed' ? `<div class="alert">Anmeldung hat nicht geklappt: ${esc(L.error || '')}<br>Probier es nochmal – oder öffne in den Einstellungen das <b>Terminal mit allen Werkzeugen</b> und gib <code>gh auth login</code> ein.</div>` : ''}
     <p class="muted">Damit der Agent deine Repos sehen, herunterladen und hochladen kann.</p>
     <button class="btn primary" id="btnGhStart" ${L.state === 'starting' ? 'disabled' : ''}>${L.state === 'starting' ? 'Hole Code …' : 'Bei GitHub anmelden'}</button>`;
   $('#btnGhStart').onclick = startGh;
@@ -496,6 +555,7 @@ $('#btnWizardDone').onclick = async () => { await api('/api/setup/finish', {}).c
 async function loadNetwork() {
   let n; try { n = await api('/api/network'); } catch (e) { $('#netBox').textContent = e.message; return; }
   $$('input[name=access]').forEach((r) => r.checked = r.value === n.access);
+  if (n.os === 'linux') $('#fwCmd').textContent = n.firewall === 'firewalld' ? `sudo firewall-cmd --permanent --add-port=${n.port}/tcp && sudo firewall-cmd --reload` : `sudo ufw allow ${n.port}/tcp`;
   const rows = [];
   const addrs = n.access === 'lan' ? n.addresses.map((a) => [a.address, a.name]) : [];
   addrs.push(['127.0.0.1', 'nur auf diesem PC']);
@@ -548,7 +608,7 @@ function onSelfUpdate(from, to) {
   shuttingDown = true;
   $('#shutdownScreen').hidden = false;
   $('#sdTitle').textContent = 'Aktualisiere auf ' + to + ' …';
-  $('#sdStep').textContent = 'Das Setup installiert die neue Version. Diese Seite lädt sich danach von selbst neu.';
+  $('#sdStep').textContent = (state.info && state.info.os === 'linux' ? 'Die neue Version wird eingespielt.' : 'Das Setup installiert die neue Version.') + ' Diese Seite lädt sich danach von selbst neu.';
   const started = Date.now();
   const poll = setInterval(async () => {
     try {

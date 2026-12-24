@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0
+- **Läuft jetzt auch unter Linux (CachyOS & Co.):** Installation mit einem Befehl im Terminal, Installationsordner frei wählbar, alles bleibt im Programmordner (eigenes Node.js, GitHub-CLI, OpenCode, Strata, Modelle). Starter im Startmenü und auf dem Desktop, Deinstallationsskript, Ein-Klick-Update wie unter Windows
+- **Grafikkarte:** neue Einstellung, wie viel Grafikspeicher Strata für Desktop und Spiele frei lässt (Linux: standardmäßig 2 GB, damit der Desktop nicht hängt)
+- **Plugin-Suche** im offiziellen MCP-Verzeichnis: suchen, ansehen, per Klick installieren – braucht ein Plugin einen Schlüssel, fragt die Suite danach
+- **Beliebt fürs Programmieren:** neue Vorschläge – DeepWiki (fremden Code verstehen), Code-Suche auf GitHub (grep.app), Chrome DevTools, offizieller GitHub-Server (nutzt deine Anmeldung) sowie die Agenten Fehlersucher, Planer, Sicherheits-Prüfer und Aufräumer
+- Katalog durchsuchbar, „Terminal mit allen Werkzeugen“ unter Einstellungen → Dienste & Wartung
+
 ## 1.4.0
 - **Strata-Modellsuche** im Tab „Modelle“: alle Modelle, die Strata herunterladen und starten kann (Qwen4, Qwen3.8-Flash-Next und Varianten, Inkling, Hy4, Ling u. a.), mit Download-Größe, Speicherbedarf und Stratas Einschätzung für deinen PC („passt“, „knapp“, „langsamer“)
 - Suchen nach Namen und Stichworten, Filter „Passt auf meinen PC“, „Installiert“, „Empfohlen“, „Liest Bilder“

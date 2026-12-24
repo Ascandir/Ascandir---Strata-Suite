@@ -23,7 +23,8 @@
     "type": "remote",
     "url": "https://mcp.context7.com/mcp"
    },
-   "note": "Kostenlos mit Nutzungsgrenze."
+   "note": "Kostenlos mit Nutzungsgrenze.",
+   "popular": true
   },
   {
    "id": "browser",
@@ -44,7 +45,8 @@
      "PLAYWRIGHT_BROWSERS_PATH": "{ROOT}\\cache\\playwright"
     }
    },
-   "note": "Braucht installiertes Google Chrome. Viele Werkzeuge – kann kleine Modelle verwirren."
+   "note": "Braucht installiertes Google Chrome. Viele Werkzeuge – kann kleine Modelle verwirren.",
+   "popular": true
   },
   {
    "id": "denken",
@@ -61,7 +63,8 @@
      "-y",
      "@modelcontextprotocol/server-sequential-thinking"
     ]
-   }
+   },
+   "popular": true
   },
   {
    "id": "gedaechtnis",
@@ -84,13 +87,77 @@
    }
   },
   {
+   "id": "deepwiki",
+   "type": "mcp",
+   "name": "DeepWiki – fremden Code verstehen",
+   "category": "Internet",
+   "popular": true,
+   "description": "Beantwortet Fragen zu jedem öffentlichen GitHub-Projekt (Aufbau, wie etwas funktioniert, Beispiele). Kostenlos, ohne Konto (von Cognition/Devin).",
+   "note": "Gut, wenn der Agent eine Bibliothek oder ein fremdes Modul verstehen soll.",
+   "config": {
+    "type": "remote",
+    "url": "https://mcp.deepwiki.com/mcp"
+   }
+  },
+  {
+   "id": "grep",
+   "type": "mcp",
+   "name": "Code-Suche auf GitHub (grep.app)",
+   "category": "Internet",
+   "popular": true,
+   "description": "Durchsucht über eine Million öffentliche GitHub-Projekte nach echtem Beispiel-Code. Kostenlos, ohne Konto (von Vercel).",
+   "config": {
+    "type": "remote",
+    "url": "https://mcp.grep.app"
+   }
+  },
+  {
+   "id": "chrome-devtools",
+   "type": "mcp",
+   "name": "Chrome DevTools",
+   "category": "Werkzeuge",
+   "popular": true,
+   "description": "Der Agent bekommt die echten Chrome-Entwicklerwerkzeuge: Konsole, Netzwerk, Ladezeiten messen, Fehler auf Webseiten finden (von Google).",
+   "note": "Braucht einen installierten Google Chrome. Lädt beim ersten Start einmal aus dem Internet.",
+   "config": {
+    "type": "local",
+    "command": [
+     "cmd",
+     "/c",
+     "npx",
+     "-y",
+     "chrome-devtools-mcp@latest",
+     "--isolated",
+     "--no-usage-statistics"
+    ]
+   }
+  },
+  {
+   "id": "github-mcp",
+   "type": "mcp",
+   "name": "GitHub (offiziell)",
+   "category": "Werkzeuge",
+   "popular": true,
+   "description": "Offizieller GitHub-Server: Issues, Pull-Requests, Releases, Actions-Läufe und Code direkt lesen und bearbeiten. Nutzt deine GitHub-Anmeldung aus der Suite.",
+   "note": "Bringt sehr viele Werkzeuge mit – lokale Modelle werden dadurch langsamer. Nur einschalten, wenn du es brauchst.",
+   "needs": "github",
+   "config": {
+    "type": "remote",
+    "url": "https://api.githubcopilot.com/mcp/",
+    "headers": {
+     "Authorization": "Bearer {GH_TOKEN}"
+    }
+   }
+  },
+  {
    "id": "recherche",
    "type": "agent",
    "name": "Recherche",
    "category": "Helfer",
    "description": "Sucht im Internet nach aktueller Dokumentation, Bibliotheken, Versionen und Lösungen für Fehlermeldungen und fasst sie mit Quellen zusammen.",
    "content": "---\ndescription: Sucht im Internet nach aktueller Dokumentation, Bibliotheken, Versionen und Lösungen für Fehlermeldungen und fasst sie mit Quellen zusammen.\nmode: subagent\n---\nDu bist der Recherche-Agent. Nutze die Werkzeuge `web_search` und `web_fetch`.\nSuche gezielt (kurze Suchbegriffe, englisch für Technik-Themen), öffne die besten 1-3 Seiten und\nfasse das Ergebnis kurz zusammen: was die Lösung ist, welche Version aktuell ist, und die Links als Quellen.\nÄndere keine Dateien.\n",
-   "default": true
+   "default": true,
+   "popular": true
   },
   {
    "id": "tester",
@@ -99,7 +166,8 @@
    "category": "Helfer",
    "description": "Startet und testet das aktuelle Projekt, liest Fehlermeldungen und berichtet, was kaputt ist und warum.",
    "content": "---\ndescription: Startet und testet das aktuelle Projekt, liest Fehlermeldungen und berichtet, was kaputt ist und warum.\nmode: subagent\n---\nDu bist der Test-Agent. Finde heraus, wie das Projekt gestartet und getestet wird (README, package.json, pyproject usw.),\nführe Tests bzw. das Programm aus und berichte knapp: was funktioniert, was nicht, die genaue Fehlermeldung und die wahrscheinliche Ursache.\nBehebe nichts selbst, außer du wirst ausdrücklich darum gebeten.\n",
-   "default": true
+   "default": true,
+   "popular": true
   },
   {
    "id": "github",
@@ -108,7 +176,8 @@
    "category": "Helfer",
    "description": "Kümmert sich um Git und GitHub – Commits, Repository anlegen, hochladen (push), Releases mit Installer veröffentlichen.",
    "content": "---\ndescription: Kümmert sich um Git und GitHub - Commits, Repository anlegen, hochladen (push), Releases mit Installer veröffentlichen.\nmode: subagent\n---\nDu bist der GitHub-Agent. Nutze `git` und die GitHub-CLI `gh` (die Anmeldung ist schon eingerichtet).\n- Prüfe vor jedem Commit mit `git status`, dass keine Geheimnisse (Passwörter, Keys, Tokens, .env) dabei sind.\n- Neues Repo: `gh repo create Ascandir---<Name> --private --source . --push` - aber erst, nachdem Tim Name und Sichtbarkeit bestätigt hat.\n- Release: `gh release create vX.Y.Z <Dateien> --title ... --notes ...` - ebenfalls erst nach Tims OK.\n- Melde am Ende den Link zum Repo bzw. Release.\n",
-   "default": true
+   "default": true,
+   "popular": true
   },
   {
    "id": "foundry-experte",
@@ -124,7 +193,8 @@
    "name": "Code-Prüfer",
    "category": "Spezialisten",
    "description": "Liest den Code kritisch durch und findet Fehler, Sicherheitslücken und unsaubere Stellen – ändert selbst nichts.",
-   "content": "---\ndescription: Prüft Code auf Fehler, Sicherheitsprobleme und unsaubere Stellen und gibt eine priorisierte Liste zurück. Ändert keine Dateien.\nmode: subagent\n---\nDu bist ein sorgfältiger Code-Prüfer. Lies die relevanten Dateien und liefere eine kurze, nach Schwere sortierte Liste:\nechte Fehler zuerst, dann Sicherheitsprobleme, dann Verbesserungen. Nenne jeweils Datei, Stelle und einen konkreten Lösungsvorschlag.\nÄndere keine Dateien.\n"
+   "content": "---\ndescription: Prüft Code auf Fehler, Sicherheitsprobleme und unsaubere Stellen und gibt eine priorisierte Liste zurück. Ändert keine Dateien.\nmode: subagent\n---\nDu bist ein sorgfältiger Code-Prüfer. Lies die relevanten Dateien und liefere eine kurze, nach Schwere sortierte Liste:\nechte Fehler zuerst, dann Sicherheitsprobleme, dann Verbesserungen. Nenne jeweils Datei, Stelle und einen konkreten Lösungsvorschlag.\nÄndere keine Dateien.\n",
+   "popular": true
   },
   {
    "id": "doku-schreiber",
@@ -140,7 +210,8 @@
    "name": "Windows-Installer-Bauer",
    "category": "Spezialisten",
    "description": "Baut aus einem fertigen Programm einen richtigen Windows-Installer (Inno Setup) mit frei wählbarem Ordner, alle Daten im Programmordner.",
-   "content": "---\ndescription: Baut einen Windows-Installer (Inno Setup) für ein fertiges Programm - frei wählbarer Installationsordner, alle Daten im Programmordner, Voraussetzungen werden mitinstalliert.\nmode: subagent\n---\nDu baust Windows-Installer nach Tims Regeln:\n- Inno Setup Skript (.iss), Installationsordner frei wählbar (DisableDirPage=no), keine Daten in AppData: Einstellungen, Caches, Modelle, Logs liegen im Programmordner.\n- Voraussetzungen (z. B. portables Python, Abhängigkeiten) kommen in den Programmordner und werden beim Installieren eingerichtet.\n- Deinstallation entfernt alles im Programmordner.\n- Falls Inno Setup fehlt: Lade die portable Version in den Projektordner (tools/), nicht systemweit.\n- Baue den Installer, teste die Installation in einen Testordner und berichte den Pfad der fertigen Setup.exe.\n"
+   "content": "---\ndescription: Baut einen Windows-Installer (Inno Setup) für ein fertiges Programm - frei wählbarer Installationsordner, alle Daten im Programmordner, Voraussetzungen werden mitinstalliert.\nmode: subagent\n---\nDu baust Windows-Installer nach Tims Regeln:\n- Inno Setup Skript (.iss), Installationsordner frei wählbar (DisableDirPage=no), keine Daten in AppData: Einstellungen, Caches, Modelle, Logs liegen im Programmordner.\n- Voraussetzungen (z. B. portables Python, Abhängigkeiten) kommen in den Programmordner und werden beim Installieren eingerichtet.\n- Deinstallation entfernt alles im Programmordner.\n- Falls Inno Setup fehlt: Lade die portable Version in den Projektordner (tools/), nicht systemweit.\n- Baue den Installer, teste die Installation in einen Testordner und berichte den Pfad der fertigen Setup.exe.\n",
+   "os": "windows"
   },
   {
    "id": "ui-designer",
@@ -149,6 +220,49 @@
    "category": "Spezialisten",
    "description": "Kümmert sich um schöne, übersichtliche Oberflächen (Fenster, Webseiten, Foundry-Dialoge) mit Dark Mode.",
    "content": "---\ndescription: Gestaltet und verbessert Oberflächen (Desktop-Fenster, Webseiten, Foundry-Dialoge): übersichtlich, modern, mit Dark Mode.\nmode: subagent\n---\nDu bist Oberflächen-Designer. Achte auf klare Struktur, gut lesbare Schrift, genug Abstand, eindeutige Knöpfe und einen Dark Mode.\nPasse dich dem vorhandenen Stil des Projekts an (bei Foundry: dessen CSS-Variablen und Fensterstil).\nBeschreibe Tim kurz, was du geändert hast und warum.\n"
+  },
+  {
+   "id": "fehlersucher",
+   "type": "agent",
+   "name": "Fehlersucher (Debugger)",
+   "category": "Spezialisten",
+   "description": "Findet die Ursache von Abstürzen und falschem Verhalten: liest Fehlermeldungen und Logs, stellt den Fehler nach, behebt ihn und prüft die Lösung.",
+   "content": "---\ndescription: Sucht systematisch die Ursache eines Fehlers (Absturz, falsches Verhalten, Fehlermeldung), behebt sie und beweist mit einem Test, dass es wieder geht.\nmode: subagent\n---\nDu bist Fehlersucher. Gehe so vor:\n1. Fehler genau beschreiben lassen bzw. aus Logs/Fehlermeldung ablesen.\n2. Den Fehler nachstellen (Programm/Test starten).\n3. Ursache eingrenzen (Hypothese → prüfen), nicht raten. Keine großen Umbauten nebenbei.\n4. Kleinste saubere Korrektur einbauen und erneut testen.\n5. Tim in einfachem Deutsch erklären: was war kaputt, warum, was wurde geändert.\n",
+   "popular": true
+  },
+  {
+   "id": "planer",
+   "type": "agent",
+   "name": "Planer (Architekt)",
+   "category": "Spezialisten",
+   "description": "Plant größere Vorhaben, bevor Code geschrieben wird: Aufbau, Dateien, Schritte, Risiken – und legt einen Plan zum Abhaken an.",
+   "content": "---\ndescription: Plant größere Programme oder Umbauten vor dem Programmieren - Aufbau, Dateien, Reihenfolge, Risiken - als kurzer Plan zum Abhaken.\nmode: subagent\ntools:\n  write: false\n  edit: false\n---\nDu bist Software-Planer. Du schreibst keinen Code, sondern einen Plan:\n- Ziel in 1–2 Sätzen, dann der Aufbau (Bausteine, wichtige Dateien, verwendete Bibliotheken mit Begründung).\n- Schritte in sinnvoller Reihenfolge, jeder Schritt einzeln testbar.\n- Risiken und offene Fragen an Tim.\nHalte es kurz und auf Deutsch. Prüfe unsichere Bibliotheken/Versionen vorher mit der Websuche.\n",
+   "popular": true
+  },
+  {
+   "id": "sicherheits-pruefer",
+   "type": "agent",
+   "name": "Sicherheits-Prüfer",
+   "category": "Spezialisten",
+   "description": "Prüft ein Projekt auf Sicherheitsprobleme: Passwörter/Tokens im Code, unsichere Eingaben, veraltete Pakete mit Lücken.",
+   "content": "---\ndescription: Prüft ein Projekt auf Sicherheitsprobleme - Geheimnisse im Code oder in der Git-Historie, unsichere Eingaben, gefährliche Befehle, veraltete Abhängigkeiten mit bekannten Lücken.\nmode: subagent\ntools:\n  write: false\n  edit: false\n---\nDu bist Sicherheits-Prüfer. Suche gezielt nach:\n- Passwörtern, API-Keys, Tokens in Dateien und in der Git-Historie (git log -p, .env-Dateien).\n- Unsicherer Verarbeitung von Eingaben (Pfade, Befehle, HTML/SQL).\n- Abhängigkeiten mit bekannten Sicherheitslücken (npm audit, pip-audit o. Ä., falls vorhanden).\nBerichte jede Fundstelle mit Datei/Zeile, Schwere (hoch/mittel/niedrig) und einem konkreten Vorschlag. Ändere selbst nichts.\n"
+  },
+  {
+   "id": "aufraeumer",
+   "type": "agent",
+   "name": "Aufräumer (Refactoring)",
+   "category": "Spezialisten",
+   "description": "Räumt gewachsenen Code auf, ohne das Verhalten zu ändern: doppelte Stellen zusammenführen, klare Namen, große Dateien aufteilen.",
+   "content": "---\ndescription: Räumt bestehenden Code auf, ohne das Verhalten zu ändern - doppelten Code zusammenführen, verständliche Namen, zu große Dateien/Funktionen aufteilen.\nmode: subagent\n---\nDu bist Aufräumer. Regeln:\n- Das Verhalten des Programms bleibt gleich. Vorher und nachher testen.\n- In kleinen Schritten arbeiten und nach jedem Schritt committen.\n- Keine neuen Funktionen einbauen, keine unnötigen neuen Abhängigkeiten.\nErkläre Tim kurz, was aufgeräumt wurde und warum es jetzt besser ist.\n"
+  },
+  {
+   "id": "linux-installer",
+   "type": "agent",
+   "name": "Linux-Installer-Bauer",
+   "category": "Spezialisten",
+   "description": "Baut für ein fertiges Programm ein Linux-Installationsskript mit frei wählbarem Ordner, Startmenü-Eintrag und Deinstallation – alles im Programmordner.",
+   "content": "---\ndescription: Baut für ein fertiges Programm eine Linux-Installation (install.sh + .desktop-Starter + Deinstallieren.sh) - Ordner frei wählbar, alle Daten im Programmordner.\nmode: subagent\n---\nDu baust Linux-Installationen nach Tims Regeln (CachyOS, KDE):\n- install.sh fragt den Installationsordner ab (Vorgabe sinnvoll, z. B. ~/Gaming/<Programm>), funktioniert auch per curl ... | bash.\n- Alle Daten (Einstellungen, Caches, Modelle, Python-venv, Logs) liegen im Programmordner – Umgebungsvariablen wie XDG_CONFIG_HOME/XDG_CACHE_HOME für das Programm dorthin umleiten.\n- Startmenü-Eintrag (~/.local/share/applications/<name>.desktop) mit Symbol, optional Desktop-Verknüpfung.\n- Deinstallieren.sh entfernt Programmordner und Starter.\n- Systempakete nur über pacman und nur wenn nötig – Befehl für Tim klar ausgeben.\n- Teste die Installation in einen Testordner und berichte das Ergebnis.\n",
+   "os": "linux"
   }
  ]
 }

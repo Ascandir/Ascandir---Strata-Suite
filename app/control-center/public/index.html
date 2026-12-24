@@ -52,7 +52,7 @@
     <section class="view" id="view-setup">
       <div class="wizard">
         <h1>Willkommen in der Strata Suite 👋</h1>
-        <p class="muted">Einmalige Einrichtung – danach ist alles bereit. Alles landet in deinem Programmordner, nichts in AppData.</p>
+        <p class="muted">Einmalige Einrichtung – danach ist alles bereit. Alles landet in deinem Programmordner<span class="os-win">, nichts in AppData</span><span class="os-linux">, nichts verstreut in ~/.config oder ~/.cache</span>.</p>
         <div class="wstep" id="ws1"><div class="wnum">1</div><div class="wbody">
           <h3>Programme einrichten</h3>
           <div id="setupSteps" class="setup-steps"></div>
@@ -82,7 +82,7 @@
         <select id="sessionSelect" title="Sitzung wählen" disabled></select>
         <button class="btn small" id="btnNewSession" disabled>＋ Neue Sitzung</button>
         <button class="btn small" id="btnUpload" disabled>⬆ Hochladen</button>
-        <button class="btn small ghost" id="btnExplorer" disabled title="Ordner im Explorer öffnen">📁</button>
+        <button class="btn small ghost" id="btnExplorer" disabled title="Projektordner öffnen">📁</button>
         <button class="btn small ghost" id="btnPopout" disabled title="Chat in eigenem Tab öffnen">↗</button>
       </div>
       <div class="strata-warn" id="strataWarn" hidden>⚠ Strata ist aus – es startet automatisch, sobald du im Chat eine Nachricht schickst (1–3 Min.). <button class="btn small start-mini" id="btnWarnStart">▶ Strata starten</button></div>
@@ -106,8 +106,19 @@
       <div class="view-head"><h2>Agenten &amp; Plugins</h2>
         <span class="muted">Änderungen werden im Hintergrund übernommen – der Agent wird dabei kurz neu geladen.</span>
         <button class="btn small primary" id="btnUpdateAddons" style="margin-left:auto">⟳ Agenten &amp; Plugins aktualisieren</button></div>
-      <div class="cat-filter" id="catFilter">
+      <div class="card plugin-search">
+        <div class="card-head"><span>🔎 Plugins suchen</span><small class="muted">im offiziellen MCP-Verzeichnis (registry.modelcontextprotocol.io) – tausende Plugins</small></div>
+        <form id="plugSearchForm" class="search-row"><input class="search" id="plugQ" placeholder="z. B. github, docker, postgres, figma, blender, foundry …" autocomplete="off">
+          <button class="btn primary" id="btnPlugSearch">Suchen</button></form>
+        <div class="chip-row" id="plugChips"></div>
+        <div id="plugResults"></div>
+      </div>
+      <h3>⭐ Beliebt fürs Programmieren</h3>
+      <p class="muted" style="margin-top:-4px">Die Plugins und Agenten, die Coding-Agenten am häufigsten nutzen – schon für deine Suite vorbereitet, ein Klick genügt.</p>
+      <div class="cat-grid" id="popularList"></div>
+      <div class="cat-filter" id="catFilter" style="margin-top:16px">
         <button class="on" data-f="all">Alle</button><button data-f="installed">Installiert</button><button data-f="agent">Agenten</button><button data-f="mcp">Plugins</button>
+        <input class="search" id="catQ" placeholder="Katalog durchsuchen …" style="margin-left:auto;max-width:260px">
       </div>
       <div class="warn-note">Tipp: Lokale Modelle arbeiten besser mit wenigen Werkzeugen. Schalte nur ein, was du gerade brauchst.</div>
       <h3>Gerade aktiv im Agenten</h3>
@@ -184,7 +195,8 @@
           <details class="howto"><summary>So trägst du es ein</summary>
             <p><b>SillyTavern:</b> API → <i>Chat Completion</i> → Quelle <i>Custom (OpenAI-compatible)</i> → Adresse wie oben (mit <code>/v1</code>) und den API-Key eintragen, dann „Connect“.</p>
             <p><b>Foundry-Modul / eigene Tools:</b> OpenAI-kompatible Adresse <code>…/v1/chat/completions</code>, Header <code>Authorization: Bearer &lt;Key&gt;</code>.</p>
-            <p>Beim ersten Start fragt Windows evtl., ob Strata ins Netzwerk darf – dort <b>Private Netzwerke</b> erlauben.</p>
+            <p class="os-win">Beim ersten Start fragt Windows evtl., ob Strata ins Netzwerk darf – dort <b>Private Netzwerke</b> erlauben.</p>
+            <p class="os-linux">Kommen andere Geräte nicht durch, blockt meist die Firewall (CachyOS: ufw). Einmal im Terminal freigeben: <code id="fwCmd">sudo ufw allow 8080/tcp</code></p>
           </details>
         </div>
         <div class="card">
@@ -194,10 +206,21 @@
             An: Im Chat stehen zusätzlich die kostenlosen Cloud-Modelle von OpenCode zur Wahl. Code und Anweisungen gehen dann an den Anbieter, bei den Gratis-Modellen evtl. auch zum Training.</small></span></label>
         </div>
         <div class="card">
+          <h3>Grafikkarte</h3>
+          <p class="muted">Wie viel Grafikspeicher Strata für den Desktop, Browser und Spiele frei lässt. <span class="os-linux">Unter Linux zeichnet die Karte auch den Desktop (bei dir 4 Monitore) – ohne Reserve kann der Desktop ruckeln oder hängen.</span>
+            Mehr Reserve = stabiler, aber das Modell wird etwas langsamer.</p>
+          <div class="radio-row" id="vramRow">
+            <label><input type="radio" name="vram" value="0"> keine</label><label><input type="radio" name="vram" value="1024"> 1 GB</label>
+            <label><input type="radio" name="vram" value="2048"> 2 GB</label><label><input type="radio" name="vram" value="3072"> 3 GB</label><label><input type="radio" name="vram" value="4096"> 4 GB</label>
+          </div>
+          <small class="muted">Wird beim nächsten Strata-Start übernommen (läuft Strata, startet es kurz neu).</small>
+        </div>
+        <div class="card">
           <h3>Dienste &amp; Wartung</h3>
           <button class="btn" id="btnAgentRestart">↻ Agent neu laden</button>
           <button class="btn" id="btnRepair">🛠 Einrichtung prüfen / reparieren</button>
           <button class="btn ghost" id="btnOpenRoot">📁 Programmordner öffnen</button>
+          <button class="btn ghost" id="btnTerminal">⌨ Terminal mit allen Werkzeugen</button>
           <button class="btn ghost" id="btnStrataUi">Strata-Monitor öffnen ↗</button>
           <button class="btn ghost" id="btnOcUi">OpenCode-Oberfläche öffnen ↗</button>
           <p class="muted" id="rootInfo"></p>
