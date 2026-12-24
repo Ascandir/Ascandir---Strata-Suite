@@ -97,7 +97,7 @@ if [ ! -x "$ROOT/tools/node/bin/node" ]; then
     # erst ganz herunterladen, dann auswerten (sonst bricht curl ab, wenn die Auswertung frueh fertig ist)
     NV=""
     if curl -fsSL --retry 3 -o "$WORK/node-index.json" https://nodejs.org/dist/index.json; then
-      NV="$(tr '}' '\n' < "$WORK/node-index.json" | grep '"lts":"' | sed -n 's/.*"version":"\(v[0-9.]*\)".*/\1/p' | sed -n 1p || true)"
+      NV="$(tr '}' '\n' < "$WORK/node-index.json" | grep -E '"lts": *"' | sed -n 's/.*"version": *"\(v[0-9.]*\)".*/\1/p' | sed -n 1p || true)"
     fi
     if [ -z "$NV" ] && curl -fsSL --retry 3 -o "$WORK/node-sums.txt" https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt; then   # Notloesung: neueste 24er-LTS
       NV="$(sed -n 's/.*node-\(v[0-9.]*\)-linux-.*/\1/p' "$WORK/node-sums.txt" | sed -n 1p || true)"
