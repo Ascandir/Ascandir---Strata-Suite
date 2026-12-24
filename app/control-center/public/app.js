@@ -426,7 +426,7 @@ async function loadModels() {
   let list = [];
   try { list = await api('/api/models'); } catch (e) { $('#modelList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   $('#modelList').innerHTML = list.map((m) => `
-    <div class="model ${m.active ? 'on' : ''}"><div><b>${esc(m.label)}</b>${m.active ? ' <span class="badge ok">aktiv</span>' : ''}
+    <div class="model ${m.active ? 'on' : ''}"><div><b>${esc(m.label)}</b>${m.active ? ' <span class="badge ok">aktiv</span>' : ''}${m.uncensored ? ' <span class="badge uncens">🔓 unzensiert</span>' : ''}${m.isNew ? ' <span class="badge info">neu</span>' : ''}
       ${m.installed ? `<span class="badge info">installiert · ${m.gb} GB</span>` : '<span class="badge">nicht installiert</span>'}
       <small>${esc(m.note || '')}</small></div>
       ${m.active ? '' : `<button class="btn small ${m.installed ? '' : 'primary'}" data-use="${esc(m.family)}|${esc(m.model)}">${m.installed ? '▶ Verwenden' : '⬇ Installieren & starten'}</button>`}
@@ -692,7 +692,9 @@ function renderStrataCatalog() {
     if (f === 'installed' && !m.installed) return false;
     if (f === 'recommended' && !m.recommended) return false;
     if (f === 'images' && !m.images) return false;
-    const hay = [m.family, m.family_title, m.model, m.about, m.credit, m.images ? 'bilder images vision' : '', m.family === 'coder' ? 'code coding programmieren' : ''].join(' ').toLowerCase();
+    if (f === 'uncensored' && !m.uncensored) return false;
+    if (f === 'qwen4' && !m.isNew) return false;
+    const hay = [m.family, m.family_title, m.model, m.about, m.credit, m.images ? 'bilder images vision' : '', m.family === 'coder' ? 'code coding programmieren' : '', m.uncensored ? 'unzensiert uncensored abliterated' : ''].join(' ').toLowerCase();
     return words.every((w) => hay.includes(w));
   });
   if (!list.length) { $('#catResults').innerHTML = '<div class="empty">Nichts gefunden.</div>'; return; }
@@ -704,7 +706,7 @@ function renderStrataCatalog() {
     const key = esc(m.family) + '|' + esc(m.model);
     return `<div class="model ${active ? 'on' : ''}"><div><b>${esc(m.model)}</b>
         ${active ? '<span class="badge ok">aktiv</span>' : ''}${m.installed ? '<span class="badge info">installiert</span>' : ''}${m.recommended ? '<span class="badge ok">empfohlen</span>' : ''}
-        <span class="badge ${v[1]}">${esc(v[0])}</span>${m.images ? '<span class="badge">liest Bilder</span>' : ''}${m.experimental ? '<span class="badge warn">experimentell</span>' : ''}${m.update ? '<span class="badge warn">neuere Datei verfügbar</span>' : ''}
+        <span class="badge ${v[1]}">${esc(v[0])}</span>${m.uncensored ? '<span class="badge uncens">🔓 unzensiert</span>' : ''}${m.nvidiaOnly ? '<span class="badge warn">für NVIDIA gebaut</span>' : ''}${m.isNew ? '<span class="badge info">neu</span>' : ''}${m.images ? '<span class="badge">liest Bilder</span>' : ''}${m.experimental ? '<span class="badge warn">experimentell</span>' : ''}${m.update ? '<span class="badge warn">neuere Datei verfügbar</span>' : ''}
         <small>${esc(m.about || '')}</small>
         <small>Download ${m.download_gb ? m.download_gb.toFixed(1) + ' GB' : '–'} · braucht ca. ${m.fit_gb ? m.fit_gb.toFixed(1) + ' GB' : '–'} Speicher${m.spill_gb ? ' · ' + m.spill_gb.toFixed(1) + ' GB davon langsamer auf der Platte' : ''}${m.credit ? ' · ' + esc(m.credit) : ''}</small></div>
         ${active ? '' : `<button class="btn small ${m.installed ? '' : 'primary'}" data-cuse="${key}" data-inst="${m.installed ? 1 : 0}" data-gb="${m.download_gb || 0}">${m.installed ? '▶ Verwenden' : '⬇ Installieren & starten'}</button>`}

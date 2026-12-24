@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1
+- **Qwen4-35B-A3B** (neuestes Qwen, Dez. 2026) als Vorschlag in der Modellliste – Strata-Version „Compact“ für 16-GB-Karten, stark beim Programmieren
+- **Unzensierte Modelle:** Muse-Glimmer 1.5 30B (passt ganz auf die Grafikkarte, gut für Rollenspiel) und Qwen4-35B-A3B unzensiert als Vorschläge; in der Strata-Modellsuche neuer Filter „🔓 Unzensiert“ (24 Varianten) und „🆕 Qwen4“
+- Modelle, die nur für NVIDIA-Karten gebaut sind, werden in der Suche gekennzeichnet
+- Linux-Installer: Abbruch beim Ermitteln der Node.js-Version behoben
+
 ## 1.5.0
 - **Läuft jetzt auch unter Linux (CachyOS & Co.):** Installation mit einem Befehl im Terminal, Installationsordner frei wählbar, alles bleibt im Programmordner (eigenes Node.js, GitHub-CLI, OpenCode, Strata, Modelle). Starter im Startmenü und auf dem Desktop, Deinstallationsskript, Ein-Klick-Update wie unter Windows
 - **Grafikkarte:** neue Einstellung, wie viel Grafikspeicher Strata für Desktop und Spiele frei lässt (Linux: standardmäßig 2 GB, damit der Desktop nicht hängt)

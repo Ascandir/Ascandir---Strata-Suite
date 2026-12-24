@@ -802,10 +802,14 @@ const MODELS = [
   { family: 'qwen', model: 'IQ3_S', label: 'Qwen3.8-Flash-Next IQ3_S', note: '~55 GB – beste Qualität, langsamer, braucht fast den ganzen RAM' },
   { family: 'qwen', model: 'Q2_0', label: 'Qwen3.8-Flash-Next Q2_0', note: '~38 GB – am schnellsten' },
   { family: 'coder', model: 'IQ1_M', label: 'Qwen3.8-Flash-Next Coder IQ1_M', note: 'stark komprimiert, schwaches Deutsch' },
+  { family: 'qwen4-35b-a3b', model: 'Compact', label: 'Qwen4-35B-A3B Compact', note: '~28 GB – neuestes Qwen (Dez. 2026), stark beim Programmieren, für 16-GB-Karten gebaut, liest Bilder', isNew: true },
+  { family: 'glimmer', model: 'GSQ-RCO-CHiPS-IQ3_XXS', label: 'Muse-Glimmer 1.5 30B – unzensiert', note: '~16 GB – passt ganz auf deine Grafikkarte, sehr schnell; gut für Rollenspiel (SillyTavern)', uncensored: true },
+  { family: 'qwen4-35b-a3b', model: 'GSQ-RCO-IQ3_XXS-abliterated', label: 'Qwen4-35B-A3B – unzensiert', note: '~38 GB – Qwen4 mit weniger Ablehnungen (Community-Version)', uncensored: true },
 ];
+const UNCENSORED_RE = /abliterat|uncensor/i;
 function modelList() {
   const extra = (settings.extraModels || []).filter((e) => !MODELS.some((m) => m.family === e.family && m.model === e.model));
-  return MODELS.concat(extra.map((e) => ({ family: e.family, model: e.model, label: e.label || `${e.family} ${e.model}`, note: e.note || 'aus der Strata-Modellsuche', custom: true })));
+  return MODELS.concat(extra.map((e) => ({ family: e.family, model: e.model, label: e.label || `${e.family} ${e.model}`, note: e.note || 'aus der Strata-Modellsuche', custom: true, uncensored: UNCENSORED_RE.test(e.model + ' ' + (e.note || '')) })));
 }
 // ---------------------------------------------------------------- Strata-Modellkatalog (alles, was Strata laden kann)
 let catalogCache = null, catalogAt = 0, catalogRunning = null;
@@ -824,7 +828,12 @@ function strataCatalog(force) {
     if (j.ok) {
       // zusaetzlich mit der eigenen Pruefung im Modellordner abgleichen ("strata models explain")
       const mine = (settings.chatModels || []).map((x) => (x.family + '|' + x.model).toLowerCase());
-      for (const m of j.models || []) if (mine.includes((m.family + '|' + m.model).toLowerCase())) m.installed = true;
+      for (const m of j.models || []) {
+        if (mine.includes((m.family + '|' + m.model).toLowerCase())) m.installed = true;
+        m.uncensored = UNCENSORED_RE.test(m.model + ' ' + (m.about || ''));
+        m.nvidiaOnly = /\(CUDA\)|nvidia cards only|NVFP4|Blackwell/i.test(m.model + ' ' + (m.about || ''));
+        m.isNew = /^qwen4/i.test(m.family);
+      }
       catalogCache = j; catalogAt = Date.now();
     }
     return j;

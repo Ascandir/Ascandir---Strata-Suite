@@ -246,3 +246,5 @@ body[data-os="linux"] .os-win, body:not([data-os="linux"]) .os-linux { display: 
 #plugResults .actions { display: flex; gap: 6px; align-items: center; }
 #popularList .item { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
 dialog label small.muted { display: block; font-weight: 400; margin: 2px 0; }
+
+.badge.uncens { background: #3a1a2e; color: #ff9fd0; }
