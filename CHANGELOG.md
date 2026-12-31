@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.1
+- **Bilder im ChatGPT-Stil:** neuer Standard-Bildstil „Wie ChatGPT“ (poliert, natürliche Farben, weiches Kinolicht, klare Bildaufteilung); dazu Foto, Fantasy-Gemälde, Anime, Comic, Pixel Art oder kein Zusatz – Standard wählbar im Tab Modelle, im Chat kannst du jederzeit einen anderen Stil verlangen
+- **Skill „Bild-Prompts wie ChatGPT“:** der Agent schreibt deine kurzen Wünsche wie ChatGPT in ausführliche Bildbeschreibungen um, wählt das passende Format (Portrait, Szene, D&D-Token, Battlemap) und bessert gezielt nach. Wird mit dem Bildgenerator automatisch installiert
+
 ## 1.8.0
 - **Bildgenerator im Chat:** Sag dem Agenten einfach, was du sehen willst („mal mir einen Zwergenschmied in seiner Schmiede“). Er erzeugt das Bild, zeigt es direkt im Chat und bessert nach, wenn du sagst, was dir nicht passt (gleicher Seed, angepasste Beschreibung)
 - Läuft lokal auf der Grafikkarte: Qwen-Image-2.1-Turbo (dasselbe Bildmodell und dieselben Dateien mit Prüfsummen wie bei Strata) über das fertig gebaute stable-diffusion.cpp mit Vulkan – Windows und Linux, nichts zu kompilieren

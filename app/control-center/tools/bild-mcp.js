@@ -19,13 +19,14 @@ const TOOL = {
       height: { type: 'integer', description: 'Höhe in Pixeln (256-2048, Vielfaches von 32). Standard 1024. Hochformat 1216, Querformat 832', default: 1024 },
       seed: { type: 'integer', description: 'Zufallszahl: gleicher seed + leicht geänderte Beschreibung = gleiches Bild mit Änderung. Weglassen = neues Bild' },
       anzahl: { type: 'integer', description: 'Wie viele Varianten (1-4), Standard 1', default: 1 },
+      stil: { type: 'string', enum: ['chatgpt', 'foto', 'fantasy', 'anime', 'comic', 'pixel', 'keiner'], description: 'Nur angeben, wenn Tim einen bestimmten Stil will. Sonst gilt sein Standard-Stil aus der Suite (meist chatgpt: poliert, natürliche Farben, weiches Licht)' },
     },
     required: ['prompt'],
   },
 };
 
 function callSuite(args) {
-  const body = JSON.stringify({ prompt: args.prompt, width: args.width, height: args.height, seed: args.seed, n: args.anzahl });
+  const body = JSON.stringify({ prompt: args.prompt, width: args.width, height: args.height, seed: args.seed, n: args.anzahl, style: args.stil });
   return new Promise((resolve, reject) => {
     const u = new URL('/api/images/generate', SUITE);
     const req = http.request(u, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => {
@@ -50,7 +51,7 @@ async function handle(m) {
     try {
       const r = await callSuite(a);
       const md = r.images.map((im, i) => `![${r.images.length > 1 ? 'Variante ' + (i + 1) : 'Bild'}](${im.url})`).join('\n');
-      const text = `Bild fertig in ${r.seconds} s (${r.width}x${r.height}, seed ${r.seed}).\n`
+      const text = `Bild fertig in ${r.seconds} s (${r.width}x${r.height}, seed ${r.seed}, Stil: ${r.styleLabel}).\n`
         + `Zeig es Tim, indem du genau dieses Markdown in deine Antwort schreibst:\n${md}\n\n`
         + `Gespeichert unter: ${r.images.map((im) => im.file).join(', ')}\n`
         + `Zum Nachbessern: seed ${r.seed} wiederverwenden und die Beschreibung anpassen. Verwendete Beschreibung: ${r.prompt}`;

@@ -316,6 +316,17 @@
     "ref": "HEAD",
     "dir": "skills"
    }
+  },
+  {
+   "id": "bild-prompts",
+   "type": "skill",
+   "name": "Bild-Prompts wie ChatGPT",
+   "category": "Bilder",
+   "popular": true,
+   "description": "Bringt dem Agenten bei, deine kurzen Bildwünsche wie ChatGPT in ausführliche Bildbeschreibungen umzuschreiben, das passende Format zu wählen (Portrait, Szene, Token, Battlemap) und Bilder gezielt nachzubessern. Wird mit dem Bildgenerator automatisch installiert.",
+   "source": {
+    "inline": "bild-prompts"
+   }
   }
  ]
 }

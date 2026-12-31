@@ -462,6 +462,7 @@ async function loadImages() {
     $('#btnImgInstall').disabled = s.installing;
   } else {
     $('#imgChat').checked = s.inChat;
+    $('#imgStyle').innerHTML = s.styles.map((x) => `<option value="${x.id}" ${x.id === s.style ? 'selected' : ''}>${esc(x.label)}</option>`).join('');
     $('#imgGallery').innerHTML = s.recent.map((im) => `<a href="${im.url}" target="_blank" rel="noopener" title="${esc(im.name)}"><img src="${im.url}" loading="lazy" alt=""></a>`).join('') || '<small class="muted">Noch keine Bilder – frag den Agenten im Chat oder probier den Schnelltest.</small>';
   }
 }
@@ -470,6 +471,7 @@ $('#btnImgInstall').onclick = async () => {
   try { await api('/api/images/install', { quant: q }); toast('Bildgenerator wird installiert – Fortschritt unten rechts'); loadImages(); } catch (e) { toast(e.message, true); }
 };
 $('#imgChat').onchange = () => api('/api/images/chat', { on: $('#imgChat').checked }).then(() => { toast($('#imgChat').checked ? 'Der Agent kann jetzt Bilder erzeugen' : 'Bilder im Chat aus'); loadImages(); }).catch((e) => toast(e.message, true));
+$('#imgStyle').onchange = () => api('/api/images/style', { style: $('#imgStyle').value }).then(() => toast('Bildstil gespeichert')).catch((e) => toast(e.message, true));
 $('#btnImgFolder').onclick = () => api('/api/images/open', {}).catch((e) => toast(e.message, true));
 $('#btnImgTest').onclick = async () => {
   const prompt = $('#imgPrompt').value.trim(); if (!prompt) return toast('Bitte eine Beschreibung eingeben', true);

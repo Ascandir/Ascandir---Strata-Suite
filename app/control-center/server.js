@@ -955,6 +955,16 @@ const IMG_FILES = {
   vae: ['unsloth/Qwen-Image-2.1-FP8', 'vae/qwen_image_2.1_vae_bf16.safetensors', 675508656, '71879ffd5321e6d10c3c87513e2b474b1252efa7f3dec2969214a9bf06a6dd5c'],
   llm: ['unsloth/Qwen3-VL-8B-Instruct-GGUF', 'Qwen3-VL-8B-Instruct-UD-Q4_K_XL.gguf', 5148699488, 'e3d1a6e87c5cb31e054f2c3bc0dd82ffde052f613de5eef3665b7bd33c9b703e'],
 };
+// Bildstile: werden an die Beschreibung angehaengt (das Turbo-Modell laeuft mit CFG 1, Negativ-Prompts wirken dort nicht)
+const IMG_STYLES = {
+  chatgpt: { label: 'Wie ChatGPT (Standard)', text: 'polished high-quality digital illustration, rich vivid yet natural colors, soft cinematic lighting, clean balanced composition, crisp fine details, sharp focus, professional finish' },
+  foto: { label: 'Foto', text: 'photorealistic photograph, natural lighting, 35mm lens, shallow depth of field, realistic textures, high detail' },
+  fantasy: { label: 'Fantasy-Gemälde', text: 'epic fantasy painting, detailed digital art, dramatic lighting, painterly brushwork, rich atmosphere' },
+  anime: { label: 'Anime', text: 'anime illustration, clean line art, cel shading, vibrant colors, expressive characters' },
+  comic: { label: 'Comic', text: 'comic book illustration, bold ink outlines, flat colors, halftone shading, dynamic composition' },
+  pixel: { label: 'Pixel Art', text: 'pixel art, 16-bit style, crisp pixels, limited color palette' },
+  keiner: { label: 'Kein Zusatz', text: '' },
+};
 const TURBO_SIGMAS = '1.0,0.978453,0.95418,0.926626,0.89508,0.845148,0.704534,0.414568,0.0';
 const imgFile = (name) => path.join(P.imgModels, path.basename(IMG_FILES[name][1]));
 const imgQuant = () => IMG_FILES[settings.imageQuant] && settings.imageQuant !== 'vae' && settings.imageQuant !== 'llm' ? settings.imageQuant : 'Q8_0';
@@ -1006,6 +1016,7 @@ async function installImages(say) {
   }
   imagesToChat(true);
   ensureImageRules();
+  await installSkillPkg('bild-prompts', { inline: 'bild-prompts' }, say, 'Bild-Prompts wie ChatGPT');
   say('Fertig! Sag dem Agenten im Chat einfach, was du als Bild haben willst.');
   if (oc) await ocRestart(say);
 }
@@ -1026,10 +1037,8 @@ function ensureImageRules() {
   const block = eol(`${IMG_RULES_MARK}
 ## Bilder erzeugen
 Wenn Tim ein Bild haben will („mal mir …“, „erstelle ein Bild von …“, „zeig mir wie … aussieht“), nutze das Werkzeug **bild_erzeugen**:
-- Schreibe die Bildbeschreibung (prompt) auf **Englisch**, ausführlich: Motiv, Stil (z. B. fantasy illustration, photo, pixel art), Licht, Farben, Blickwinkel. Text, der im Bild stehen soll, in Anführungszeichen.
-- Format passend wählen: Hochformat 832x1216 (Figuren, Charaktere), Querformat 1216x832 (Landschaften, Szenen), sonst 1024x1024.
-- Zeig Tim das Bild in deiner Antwort mit dem Markdown, das das Werkzeug zurückgibt (![...](http://127.0.0.1:...)), und nenne kurz die Bildbeschreibung.
-- **Nachbessern:** Will Tim etwas ändern, nimm die letzte Bildbeschreibung, ändere nur das Gewünschte und benutze **denselben seed**, damit der Rest gleich bleibt. Will er etwas ganz Neues oder „eine andere Variante“, lass den seed weg.
+- **Lade vorher den Skill „bild-prompts“** und folge ihm: Wunsch wie ChatGPT in eine ausführliche englische Beschreibung umschreiben, Format wählen, Bild mit dem zurückgegebenen Markdown zeigen.
+- **Nachbessern:** letzte Beschreibung nehmen, nur das Gewünschte ändern, **denselben seed** benutzen.
 - Ein Bild dauert meist 20–60 Sekunden; läuft Strata gerade, pausiert die Suite es dafür kurz. Sag Tim das, wenn er fragt, warum es dauert.
 ${IMG_RULES_MARK}-ende
 `);
@@ -1048,6 +1057,8 @@ function generateImage(b) {
 async function generateImageNow(b) {
   const st = imageState(); if (!st.ready) throw new Error('Der Bildgenerator ist noch nicht installiert (Suite → Tab Modelle → Bildgenerator).');
   const prompt = String(b.prompt || '').trim().slice(0, 4000); if (!prompt) throw new Error('Bildbeschreibung fehlt');
+  const style = IMG_STYLES[b.style] ? b.style : (IMG_STYLES[settings.imageStyle] ? settings.imageStyle : 'chatgpt');
+  const fullPrompt = IMG_STYLES[style].text ? `${prompt.replace(/[\s.,;]+$/, '')}. Style: ${IMG_STYLES[style].text}` : prompt;
   const fit = (v, d) => { const n = Math.round((parseInt(v, 10) || d) / 32) * 32; return Math.max(256, Math.min(2048, n)); };
   const w = fit(b.width, 1024), h = fit(b.height, 1024);
   const seed = Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : Math.floor(Math.random() * 2147483647);
@@ -1064,7 +1075,7 @@ async function generateImageNow(b) {
   const slug = prompt.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'bild';
   const base = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${slug}-${seed}`;
   const out = path.join(dir, n > 1 ? base + '-%d.png' : base + '.png');
-  const args = ['--diffusion-model', imgFile(st.quant), '--vae', imgFile('vae'), '--llm', imgFile('llm'), '-p', prompt,
+  const args = ['--diffusion-model', imgFile(st.quant), '--vae', imgFile('vae'), '--llm', imgFile('llm'), '-p', fullPrompt,
     '--steps', '8', '--cfg-scale', '1.0', '--sampling-method', 'euler', '--sigmas', TURBO_SIGMAS,
     '-W', String(w), '-H', String(h), '-s', String(seed), '-o', out,
     '--diffusion-fa', '--offload-to-cpu', '--vae-tiling', '--vae-tile-overlap', '0.25'].concat(n > 1 ? ['-b', String(n)] : []);
@@ -1085,7 +1096,7 @@ async function generateImageNow(b) {
   const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.port}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
   broadcast({ type: 'image', state: 'done', images });
   log(`Bild fertig in ${secs} s: ${files.join(', ')}`);
-  return { ok: true, prompt, seed, width: w, height: h, seconds: secs, images, pausedStrata: paused };
+  return { ok: true, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: w, height: h, seconds: secs, images, pausedStrata: paused };
 }
 function recentImages(limit = 60) {
   const out = [];
@@ -1685,12 +1696,13 @@ const routes = {
   },
   'GET /api/update/check': async (q) => { try { return await checkUpdate(q.force === '1'); } catch (e) { return { current: VERSION, available: false, error: 'Update-Pruefung fehlgeschlagen: ' + e.message }; } },
   'POST /api/update/self': async () => { if (!IS_WIN && !IS_LINUX) throw new Error('Nur unter Windows und Linux'); return jobStart('Strata Suite aktualisieren', selfUpdate); },
-  'GET /api/images': async () => Object.assign(imageState(), { recent: recentImages(), quants: ['Q4_K_M', 'Q6_K', 'Q8_0'].map((q) => ({ q, gb: Math.round(IMG_FILES[q][2] / 1e8) / 10 })) }),
+  'GET /api/images': async () => Object.assign(imageState(), { style: IMG_STYLES[settings.imageStyle] ? settings.imageStyle : 'chatgpt', styles: Object.entries(IMG_STYLES).map(([id, v]) => ({ id, label: v.label })), recent: recentImages(), quants: ['Q4_K_M', 'Q6_K', 'Q8_0'].map((q) => ({ q, gb: Math.round(IMG_FILES[q][2] / 1e8) / 10 })) }),
+  'POST /api/images/style': async (b) => { if (!IMG_STYLES[b.style]) throw new Error('Unbekannter Stil'); settings.imageStyle = b.style; saveSettings(); return { ok: true }; },
   'POST /api/images/install': async (b) => {
     if (b.quant && ['Q4_K_M', 'Q6_K', 'Q8_0'].includes(b.quant)) { settings.imageQuant = b.quant; saveSettings(); }
     return jobStart('Bildgenerator installieren', installImages);
   },
-  'POST /api/images/chat': async (b) => { imagesToChat(!!b.on); if (b.on) ensureImageRules(); return jobStart('Bilder im Chat ' + (b.on ? 'an' : 'aus'), async (say) => { if (oc) await ocRestart(say); }); },
+  'POST /api/images/chat': async (b) => { imagesToChat(!!b.on); if (b.on) { ensureImageRules(); if (!(settings.skillPkgs || {})['bild-prompts']) await installSkillPkg('bild-prompts', { inline: 'bild-prompts' }, () => { }, 'Bild-Prompts wie ChatGPT'); } return jobStart('Bilder im Chat ' + (b.on ? 'an' : 'aus'), async (say) => { if (oc) await ocRestart(say); }); },
   'POST /api/images/generate': async (b) => generateImage(b),
   'POST /api/images/open': async () => { fs.mkdirSync(P.pictures, { recursive: true }); openFolder(P.pictures); return { ok: true }; },
   'GET /api/gpu': async () => ({ os: OS_NAME, vram: IS_LINUX ? linuxVram() : null, processes: IS_LINUX ? vramByProcess() : [], reserve: settings.vramReserveMib, budget: settings.vramBudgetMib }),
