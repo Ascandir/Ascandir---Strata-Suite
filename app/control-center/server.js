@@ -647,6 +647,14 @@ function parseRepo(x) {
   return { repo: m[1] + '/' + m[2], ref: m[3] || 'HEAD', dir: (m[4] || '').replace(/\/SKILL\.md$/, '') };
 }
 async function installSkillPkg(id, src, say, title) {
+  if (src.inline) {   // mitgelieferter Skill (liegt im Programm unter skills/)
+    const from = path.join(HERE, 'skills', src.inline);
+    const old = (settings.skillPkgs || {})[id]; const off = old && old.off && old.off.length;
+    const dst = path.join(off ? P.skillsOff : P.skills, src.inline);
+    fs.rmSync(dst, { recursive: true, force: true }); fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.cpSync(from, dst, { recursive: true });
+    settings.skillPkgs = Object.assign({}, settings.skillPkgs, { [id]: { title: title || src.inline, inline: src.inline, names: [src.inline], off: off ? [src.inline] : [], installed: new Date().toISOString() } });
+    saveSettings(); say('Skill: ' + src.inline); return [src.inline];
+  }
   const tmp = fs.mkdtempSync(path.join(P.temp, 'skill-'));
   try {
     const tgz = path.join(tmp, 'pkg.tar.gz');

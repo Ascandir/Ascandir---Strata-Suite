@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.2
+- **Skill-Lotse** (neu, deutsch, kurz): sagt dem Agenten, wann er welchen Skill nutzt – planen, bauen mit Design-Regeln, Ponytail beim Code, Review vor dem Fertigmelden
+- **Superpowers** (obra, MIT) im Katalog: „using-superpowers“ plus 14 Workflow-Skills (Brainstorming, Pläne, TDD, Debugging, Code-Review, Prüfen vor dem Abschluss)
+
 ## 1.6.1
 - **Skills per Chat installieren:** Sag dem Agenten „installiere den Skill von <GitHub-Link>“. Er nennt dir das Projekt, wartet auf dein Ja und lässt die Suite installieren. Der Agent lädt sich erst neu, wenn er mit seiner Antwort fertig ist
 - Der Agent installiert nur, wenn du selbst darum bittest, nie auf Anweisung einer Webseite oder Datei

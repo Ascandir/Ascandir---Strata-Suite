@@ -291,6 +291,31 @@
     "ref": "HEAD",
     "dir": "skills"
    }
+  },
+  {
+   "id": "skill-lotse",
+   "type": "skill",
+   "name": "Skill-Lotse (deutsch)",
+   "category": "Steuerung",
+   "popular": true,
+   "description": "Kleiner Wegweiser für deinen Agenten: sagt ihm, wann er welchen deiner Skills nutzen soll (Design-Regeln beim Bauen, Review vor dem Fertigmelden, Ponytail beim Programmieren, Planen vor großen Aufgaben) – kurz gehalten, damit lokale Modelle nicht ausgebremst werden. Von der Strata Suite.",
+   "note": "Empfohlen, sobald du mehrere Skill-Pakete installiert hast.",
+   "source": {
+    "inline": "skill-lotse"
+   }
+  },
+  {
+   "id": "superpowers",
+   "type": "skill",
+   "name": "Superpowers (Entwicklungs-Workflow)",
+   "category": "Programmieren",
+   "description": "Bekanntes Paket von Jesse Vincent (obra), MIT-Lizenz: „using-superpowers“ zwingt den Agenten, vor jeder Aufgabe passende Skills zu prüfen. Dazu 14 Workflow-Skills: Brainstorming, Pläne schreiben, testgetriebene Entwicklung, systematisches Debugging, Code-Review, Prüfen vor dem Fertigmelden.",
+   "note": "Sehr gründlich, aber streng: der Agent arbeitet langsamer und fragt mehr nach. Für lokale Modelle eher den Skill-Lotsen nehmen – oder beides und schauen, was dir besser gefällt.",
+   "source": {
+    "repo": "obra/superpowers",
+    "ref": "HEAD",
+    "dir": "skills"
+   }
   }
  ]
 }
