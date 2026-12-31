@@ -454,22 +454,45 @@ $('#btnReloadModels').onclick = loadModels;
 // ------------------------------------------------------------------ Bildgenerator
 async function loadImages() {
   let s; try { s = await api('/api/images'); } catch (e) { $('#imgState').textContent = e.message; return; }
-  $('#imgState').textContent = s.installing ? 'wird installiert …' : s.ready ? (s.inChat ? '✅ bereit, im Chat aktiv' : 'installiert, im Chat aus') : 'nicht installiert';
-  $('#imgInstall').hidden = s.ready; $('#imgReady').hidden = !s.ready;
-  if (!s.ready) {
-    const label = { Q8_0: 'beste Qualität (empfohlen bei 16 GB)', Q6_K: 'gut', Q4_K_M: 'klein, für 8 GB' };
-    $('#imgQuantRow').innerHTML = s.quants.map((x) => `<label><input type="radio" name="imgq" value="${x.q}" ${x.q === s.quant ? 'checked' : ''}> ${label[x.q]} · ${(x.gb + 5.8).toFixed(1)} GB</label>`).join('');
-    $('#btnImgInstall').disabled = s.installing;
-  } else {
+  $('#imgState').textContent = s.installing ? 'wird installiert …' : s.ready ? (s.inChat ? `✅ ${s.modelLabel} · im Chat aktiv` : `${s.modelLabel} · im Chat aus`) : 'noch kein Bildmodell installiert';
+  $('#imgReady').hidden = !s.models.some((m) => m.installed);
+  $('#imgModels').innerHTML = s.models.map((m) => {
+    const badges = [m.active && m.installed ? '<span class="badge ok">aktiv</span>' : '', m.recommended ? '<span class="badge info">empfohlen</span>' : '',
+      m.uncensored ? '<span class="badge uncens">unzensiert</span>' : '', m.custom ? '<span class="badge">eigenes</span>' : '', `<span class="badge">${esc(m.speed)}</span>`].join(' ');
+    const btns = m.installing ? '<span class="muted">lädt …</span>'
+      : m.installed ? `${m.active ? '' : `<button class="btn small primary" data-imguse="${m.id}">Verwenden</button>`}<button class="btn small ghost" data-imgdel="${m.id}" data-gb="${m.sizeGb || ''}" data-label="${esc(m.label)}">Löschen</button>`
+      : `<button class="btn small primary" data-imginst="${m.id}" data-gb="${m.sizeGb || ''}" data-label="${esc(m.label)}">⬇ Installieren${m.sizeGb ? ' · ' + m.sizeGb + ' GB' : ''}</button>${m.custom ? `<button class="btn small ghost" data-imgdel="${m.id}" data-gb="" data-label="${esc(m.label)}">Entfernen</button>` : ''}`;
+    return `<div class="img-model${m.active && m.installed ? ' active' : ''}"><div><b>${esc(m.label)}</b> ${badges}<br><small class="muted">${esc(m.info)}</small><br><small class="muted">Lizenz: ${esc(m.license)}${m.url ? ` · <a href="${esc(m.url)}" target="_blank" rel="noopener">Modellseite</a>` : ''}</small></div><div class="img-model-btns">${btns}</div></div>`;
+  }).join('');
+  $$('#imgModels [data-imginst]').forEach((b) => b.onclick = async () => {
+    const v = await dialog(`<h2>${esc(b.dataset.label)} installieren?</h2><p class="muted">Lädt ${b.dataset.gb ? 'ca. ' + esc(b.dataset.gb) + ' GB' : 'das Modell'} herunter (in deinen Strata-Ordner unter modelle/bild) und macht es zu deinem Bildmodell. Strata läuft dabei weiter.</p>`, [['Abbrechen', ''], ['⬇ Installieren', 'ok', 'primary']]);
+    if (v === 'ok') api('/api/images/install', { model: b.dataset.imginst, quant: ($('input[name=imgq]:checked') || {}).value }).then(() => { toast('Download läuft – Fortschritt unten rechts'); loadImages(); }).catch((e) => toast(e.message, true));
+  });
+  $$('#imgModels [data-imguse]').forEach((b) => b.onclick = () => api('/api/images/use', { model: b.dataset.imguse }).then(() => { toast('Bildmodell gewechselt'); loadImages(); }).catch((e) => toast(e.message, true)));
+  $$('#imgModels [data-imgdel]').forEach((b) => b.onclick = async () => {
+    const v = await dialog(`<h2>${esc(b.dataset.label)} löschen?</h2><p class="muted">Die Modelldateien${b.dataset.gb ? ' (ca. ' + esc(b.dataset.gb) + ' GB)' : ''} werden endgültig von der Platte gelöscht. Dateien, die ein anderes installiertes Bildmodell auch braucht, bleiben. Deine Bilder bleiben natürlich.</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
+    if (v === 'ok') api('/api/images/delete', { model: b.dataset.imgdel }).then((r) => { toast(`Gelöscht – ${r.freedGb} GB frei`); loadImages(); }).catch((e) => toast(e.message, true));
+  });
+  $('#imgCustomKind').innerHTML = s.kinds.map((k) => `<option value="${k.id}">${esc(k.label)}</option>`).join('');
+  $('#civitaiKeyState').textContent = s.civitaiKey ? '🔑 Civitai-Schlüssel ist gespeichert (Feld leer lassen und Speichern = entfernen)' : '';
+  const qwen = s.models.find((m) => m.id === 'qwen');
+  $('#imgQuantRow').hidden = !(qwen && qwen.installed && qwen.active);
+  const label = { Q8_0: 'beste Qualität', Q6_K: 'gut', Q4_K_M: 'klein' };
+  $('#imgQuantRow').innerHTML = 'Qwen-Größe: ' + s.quants.map((x) => `<label><input type="radio" name="imgq" value="${x.q}" ${x.q === s.quant ? 'checked' : ''}> ${label[x.q]} · ${x.gb} GB</label>`).join('');
+  $$('input[name=imgq]').forEach((r) => r.onchange = () => api('/api/images/install', { model: 'qwen', quant: r.value }).then(() => toast('Lade die andere Qwen-Größe – Fortschritt unten rechts')).catch((e) => toast(e.message, true)));
+  if (!$('#imgReady').hidden) {
     $('#imgChat').checked = s.inChat;
     $('#imgStyle').innerHTML = s.styles.map((x) => `<option value="${x.id}" ${x.id === s.style ? 'selected' : ''}>${esc(x.label)}</option>`).join('');
     $('#imgGallery').innerHTML = s.recent.map((im) => `<a href="${im.url}" target="_blank" rel="noopener" title="${esc(im.name)}"><img src="${im.url}" loading="lazy" alt=""></a>`).join('') || '<small class="muted">Noch keine Bilder – frag den Agenten im Chat oder probier den Schnelltest.</small>';
   }
 }
-$('#btnImgInstall').onclick = async () => {
-  const q = ($('input[name=imgq]:checked') || {}).value;
-  try { await api('/api/images/install', { quant: q }); toast('Bildgenerator wird installiert – Fortschritt unten rechts'); loadImages(); } catch (e) { toast(e.message, true); }
+$('#btnImgCustom').onclick = async () => {
+  const url = $('#imgCustomUrl').value.trim(); if (!url) return toast('Bitte einen Link einfügen', true);
+  $('#btnImgCustom').disabled = true;
+  try { await api('/api/images/custom', { url, label: $('#imgCustomName').value.trim(), kind: $('#imgCustomKind').value }); $('#imgCustomUrl').value = ''; $('#imgCustomName').value = ''; toast('Modell wird geladen – Fortschritt unten rechts'); loadImages(); }
+  catch (e) { toast(e.message, true); } finally { $('#btnImgCustom').disabled = false; }
 };
+$('#btnCivitaiKey').onclick = () => api('/api/images/civitai-key', { key: $('#civitaiKey').value }).then((r) => { $('#civitaiKey').value = ''; toast(r.set ? 'Schlüssel gespeichert' : 'Schlüssel entfernt'); loadImages(); }).catch((e) => toast(e.message, true));
 $('#imgChat').onchange = () => api('/api/images/chat', { on: $('#imgChat').checked }).then(() => { toast($('#imgChat').checked ? 'Der Agent kann jetzt Bilder erzeugen' : 'Bilder im Chat aus'); loadImages(); }).catch((e) => toast(e.message, true));
 $('#imgStyle').onchange = () => api('/api/images/style', { style: $('#imgStyle').value }).then(() => toast('Bildstil gespeichert')).catch((e) => toast(e.message, true));
 $('#btnImgFolder').onclick = () => api('/api/images/open', {}).catch((e) => toast(e.message, true));

@@ -24,6 +24,13 @@ Regeln:
 - Text im Bild in Anführungszeichen und kurz halten: `a wooden tavern sign that reads "The Prancing Pony"`.
 - **Keine Stilwörter.** Den Stil hängt die Suite selbst an (Standard: wie ChatGPT, poliert, natürliche Farben, weiches Licht). Nur wenn Tim einen Stil nennt, setz `stil`: `foto`, `fantasy`, `anime`, `comic`, `pixel`, `chatgpt` oder `keiner`.
 
+## Bildmodell (`modell`)
+- Ohne `modell` gilt Tims Standard aus der Suite. Welche Modelle installiert sind, steht in der Beschreibung von `bild_erzeugen`.
+- Will Tim ein bestimmtes Modell („nimm Chroma“, „mach das mit Z-Image“, „mit meinem Pony-Modell“), setz `modell` auf dessen Kürzel. Beim **Nachbessern immer dasselbe Modell** wie beim letzten Bild nehmen.
+- **chroma** und **zimage** sind unzensiert, **qwen** hat einen Inhaltsfilter und ist am besten bei Text im Bild und Logos.
+- **chroma** und eigene Modelle verstehen `negativ` (was NICHT im Bild sein soll, englische Stichworte, z. B. `"helmet, armor, text"`). Nur setzen, wenn Tim etwas ausschließt oder ein Fehler immer wieder auftaucht – sonst nimmt die Suite eine gute Standardliste.
+- **Eigene Modelle (SDXL, Pony, Illustrious, SD 1.5)** mögen **kürzere Beschreibungen mit Stichworten**, getrennt durch Kommas: `"1 dwarf, old blacksmith, red braided beard, leather apron, glowing hammer, stone forge, sparks, warm firelight, medium shot"`. Bei **Pony**-Modellen vorne `"score_9, score_8_up, score_7_up, "` anfügen, bei **Illustrious** `"masterpiece, best quality, "`.
+
 ## 3. Format wählen
 | Bild | width x height |
 | --- | --- |
@@ -33,6 +40,7 @@ Regeln:
 
 Für D&D-Tokens: Kopf und Schultern, Blick zur Kamera, schlichter Hintergrund, `1024 x 1024`.
 Für Karten: `top-down view`, klare Wege und Räume, `1216 x 832`.
+Bei **SD-1.5-Modellen** stattdessen 512 x 768, 768 x 512 oder 512 x 512.
 
 ## 4. Zeigen
 - Schreib das Markdown, das das Werkzeug zurückgibt (`![Bild](http://127.0.0.1:…)`), in deine Antwort, damit Tim das Bild direkt sieht.

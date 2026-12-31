@@ -264,3 +264,10 @@ dialog label small.muted { display: block; font-weight: 400; margin: 2px 0; }
 .img-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin-top: 10px; }
 .img-gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
 .img-gallery a:hover img { border-color: var(--accent); }
+.img-sub { margin: 12px 0 6px; font-size: 13px; }
+.img-models { display: grid; gap: 8px; }
+.img-model { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.img-model.active { border-color: var(--accent); }
+.img-model-btns { display: flex; gap: 6px; flex-shrink: 0; }
+.img-custom { margin: 10px 0; } .img-custom summary { cursor: pointer; font-weight: 600; }
+.img-custom .search-row { margin-top: 6px; }

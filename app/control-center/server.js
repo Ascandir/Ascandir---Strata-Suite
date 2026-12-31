@@ -41,7 +41,7 @@ const P = {
   ocConfig: path.join(ROOT, 'opencode', 'config', 'opencode'),
   skills: path.join(ROOT, 'opencode', 'config', 'opencode', 'skills'),
   imgEngine: path.join(ROOT, 'tools', 'sd'),                          // stable-diffusion.cpp (sd-cli), fertig gebaut
-  imgModels: path.join(ROOT, 'modelle', 'bild', 'qwen-image-2.1-turbo'),
+  imgModels: path.join(ROOT, 'modelle', 'bild'),                       // ein Unterordner je Bildmodell
   pictures: path.join(ROOT, 'Bilder'),                                // alle erzeugten Bilder        // OpenCode liest <config>/skills/<name>/SKILL.md
   skillsOff: path.join(ROOT, 'opencode', 'config', 'opencode', 'skills-aus'), // ausgeschaltete Skills
   gitCfg: path.join(ROOT, 'git-config', 'gitconfig'),
@@ -168,15 +168,17 @@ const git = (cwd, args, o = {}) => run(TOOLS.git, args, Object.assign({ cwd }, o
 const gh = (args, o = {}) => run(TOOLS.gh, args, o);
 const strata = (args, o = {}) => run(TOOLS.strata, args, o);
 
-function download(url, file, say, redirects = 0) {
+function download(url, file, say, redirects = 0, headers = null) {
   return new Promise((resolve, reject) => {
-    const req = (url.startsWith('http:') ? http : https).get(url, { headers: { 'User-Agent': 'strata-control-center' } }, (res) => {
+    const req = (url.startsWith('http:') ? http : https).get(url, { headers: Object.assign({ 'User-Agent': 'strata-control-center' }, headers || {}) }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
         if (redirects > 8) return reject(new Error('Zu viele Weiterleitungen'));
-        return resolve(download(new URL(res.headers.location, url).toString(), file, say, redirects + 1));
+        const next = new URL(res.headers.location, url);
+        return resolve(download(next.toString(), file, say, redirects + 1, next.host === new URL(url).host ? headers : null));
       }
-      if (res.statusCode !== 200) { res.resume(); return reject(new Error(`Download fehlgeschlagen (${res.statusCode}): ${url}`)); }
+      if (res.statusCode === 401 || res.statusCode === 403) { res.resume(); return reject(new Error(`Download verweigert (${res.statusCode}) - die Seite will eine Anmeldung bzw. einen API-Schluessel (bei Civitai: Schluessel im Feld darunter eintragen).`)); }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error(`Download fehlgeschlagen (${res.statusCode}): ${url.replace(/([?&]token=)[^&]+/, '$1***')}`)); }
       const total = parseInt(res.headers['content-length'] || '0', 10); let got = 0, lastPct = -10;
       const out = fs.createWriteStream(file);
       res.on('data', (d) => { got += d.length; const pct = total ? Math.floor(got * 100 / total) : 0; if (say && total && pct >= lastPct + 10) { lastPct = pct; say(`  ${pct} % (${(got / 1e6).toFixed(0)} von ${(total / 1e6).toFixed(0)} MB)`); } });
@@ -944,17 +946,20 @@ async function pluginInstall(name, values) {
   return { id, title: p.title };
 }
 
-// ------------------------------------------------------------------ Bildgenerator (Qwen-Image-2.1-Turbo ueber stable-diffusion.cpp)
-// Dieselben Dateien (mit Pruefsummen) und Einstellungen, die Strata selbst fuer Bilder nutzt (terminal/tools/image/qimage.py),
-// aber mit dem fertig gebauten sd-cli von GitHub statt selbst kompiliert. Der Agent bekommt ein Werkzeug "bild_erzeugen".
+// ------------------------------------------------------------------ Bildgenerator (stable-diffusion.cpp, mehrere Bildmodelle zur Auswahl)
+// Fertig gebautes sd-cli von GitHub + Bildmodelle von Hugging Face (oder eigene von Civitai/HF).
+// Der Agent bekommt ein Werkzeug "bild_erzeugen" und kann damit auch das Modell waehlen.
 const IMG_REV = { 'unsloth/Qwen-Image-2.1-Turbo-GGUF': '5d1f9f759ea877ae556cda88dbec958b62ad3809', 'unsloth/Qwen-Image-2.1-FP8': 'bb21a8ba7f0371c19ad1f72c82a5e8fc10f39939', 'unsloth/Qwen3-VL-8B-Instruct-GGUF': 'b93a7ee713758252c555be4210c00540df954dc2' };
-const IMG_FILES = {
-  Q4_K_M: ['unsloth/Qwen-Image-2.1-Turbo-GGUF', 'qwen-image-2.1-turbo-Q4_K_M.gguf', 4199565120, '8940e8b522af886e0c0f5afddf720e82dd223cb9a43580b5f61c4d740452ac20'],
-  Q6_K: ['unsloth/Qwen-Image-2.1-Turbo-GGUF', 'qwen-image-2.1-turbo-Q6_K.gguf', 6271551296, 'f4560fb47ad863ffed7e32737d3c42988c44bd0c459606777d7ffe2e895d0a70'],
-  Q8_0: ['unsloth/Qwen-Image-2.1-Turbo-GGUF', 'qwen-image-2.1-turbo-Q8_0.gguf', 7640860480, '399d2ddc3636f36456e2f5bfa57187da4e38721bc046430317f42a9eab5b1712'],
-  vae: ['unsloth/Qwen-Image-2.1-FP8', 'vae/qwen_image_2.1_vae_bf16.safetensors', 675508656, '71879ffd5321e6d10c3c87513e2b474b1252efa7f3dec2969214a9bf06a6dd5c'],
-  llm: ['unsloth/Qwen3-VL-8B-Instruct-GGUF', 'Qwen3-VL-8B-Instruct-UD-Q4_K_XL.gguf', 5148699488, 'e3d1a6e87c5cb31e054f2c3bc0dd82ffde052f613de5eef3665b7bd33c9b703e'],
+const hf = (repo, p) => `https://huggingface.co/${repo}/resolve/${IMG_REV[repo] || 'main'}/${p}`;
+// Datei: [Unterordner, Dateiname, Groesse, sha256 oder null, URL]
+const FLUX_AE = ['gemeinsam', 'ae.safetensors', 335304388, 'afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38', hf('Comfy-Org/z_image_turbo', 'split_files/vae/ae.safetensors')];
+const QWEN_DIR = 'qwen-image-2.1-turbo';
+const QWEN_Q = {
+  Q4_K_M: [QWEN_DIR, 'qwen-image-2.1-turbo-Q4_K_M.gguf', 4199565120, '8940e8b522af886e0c0f5afddf720e82dd223cb9a43580b5f61c4d740452ac20'],
+  Q6_K: [QWEN_DIR, 'qwen-image-2.1-turbo-Q6_K.gguf', 6271551296, 'f4560fb47ad863ffed7e32737d3c42988c44bd0c459606777d7ffe2e895d0a70'],
+  Q8_0: [QWEN_DIR, 'qwen-image-2.1-turbo-Q8_0.gguf', 7640860480, '399d2ddc3636f36456e2f5bfa57187da4e38721bc046430317f42a9eab5b1712'],
 };
+for (const f of Object.values(QWEN_Q)) f.push(hf('unsloth/Qwen-Image-2.1-Turbo-GGUF', f[1]));
 // Bildstile: werden an die Beschreibung angehaengt (das Turbo-Modell laeuft mit CFG 1, Negativ-Prompts wirken dort nicht)
 const IMG_STYLES = {
   chatgpt: { label: 'Wie ChatGPT (Standard)', text: 'polished high-quality digital illustration, rich vivid yet natural colors, soft cinematic lighting, clean balanced composition, crisp fine details, sharp focus, professional finish' },
@@ -966,31 +971,92 @@ const IMG_STYLES = {
   keiner: { label: 'Kein Zusatz', text: '' },
 };
 const TURBO_SIGMAS = '1.0,0.978453,0.95418,0.926626,0.89508,0.845148,0.704534,0.414568,0.0';
-const imgFile = (name) => path.join(P.imgModels, path.basename(IMG_FILES[name][1]));
-const imgQuant = () => IMG_FILES[settings.imageQuant] && settings.imageQuant !== 'vae' && settings.imageQuant !== 'llm' ? settings.imageQuant : 'Q8_0';
-const sdExe = () => findFile(P.imgEngine, IS_WIN ? 'sd-cli.exe' : 'sd-cli', 3);
-function fileOk(f, size) { try { return fs.statSync(f).size === size; } catch { return false; } }
-function imageState() {
-  const q = imgQuant();
-  const files = {}; for (const n of [q, 'vae', 'llm']) files[n] = fileOk(imgFile(n), IMG_FILES[n][2]);
-  const exe = sdExe();
-  return { engine: !!exe, files, quant: q, ready: !!exe && Object.values(files).every(Boolean), installing: !!runningJob('Bildgenerator'),
-    sizeGb: Math.round((IMG_FILES[q][2] + IMG_FILES.vae[2] + IMG_FILES.llm[2]) / 1e8) / 10, inChat: !!mcpServers(readJson(P.ocJson, {})).bilder };
+const NEG_DEFAULT = 'low quality, worst quality, blurry, out of focus, jpeg artifacts, deformed, disfigured, bad anatomy, extra fingers, extra limbs, watermark, signature, text artifacts';
+const IMG_MODELS = {
+  chroma: {
+    label: 'Chroma1-HD', uncensored: true, recommended: true, license: 'Apache 2.0 (frei, auch kommerziell)',
+    info: 'Unzensiertes Allround-Modell (FLUX-Familie, 8,9 Mrd. Parameter): sehr gute Qualität bei Fotos, Fantasy, Anime und Kunst, versteht lange Beschreibungen. Langsamer (30 Schritte, etwa 1–3 Minuten pro Bild), passt mit 16 GB Grafikspeicher.',
+    speed: 'gründlich', vram: 12000,
+    files: { diffusion: ['chroma1-hd', 'Chroma1-HD-Q8_0.gguf', 9735409824, null, hf('silveroxides/Chroma1-HD-GGUF', 'Chroma1-HD-Q8_0.gguf')],
+      t5xxl: ['gemeinsam', 't5-v1_1-xxl-encoder-Q8_0.gguf', 5061584064, null, hf('city96/t5-v1_1-xxl-encoder-gguf', 't5-v1_1-xxl-encoder-Q8_0.gguf')], vae: FLUX_AE },
+    args: (f) => ['--diffusion-model', f.diffusion, '--t5xxl', f.t5xxl, '--vae', f.vae, '--steps', '30', '--cfg-scale', '4.0', '--sampling-method', 'euler'],
+    negative: true, prompts: 'natürlich',
+  },
+  zimage: {
+    label: 'Z-Image Turbo', uncensored: true, license: 'Apache 2.0 (frei, auch kommerziell)',
+    info: 'Schnell und weitgehend ungefiltert (6 Mrd. Parameter, 8 Schritte): sehr realistische Fotos und Menschen, kann auch Text im Bild. Gut für schnelles Ausprobieren.',
+    speed: 'schnell', vram: 9000,
+    files: { diffusion: ['z-image-turbo', 'z_image_turbo-Q8_0.gguf', 6577440704, null, hf('leejet/Z-Image-Turbo-GGUF', 'z_image_turbo-Q8_0.gguf')],
+      llm: ['z-image-turbo', 'Qwen3-4B-Instruct-2507-Q8_0.gguf', 4280405600, null, hf('unsloth/Qwen3-4B-Instruct-2507-GGUF', 'Qwen3-4B-Instruct-2507-Q8_0.gguf')], vae: FLUX_AE },
+    args: (f) => ['--diffusion-model', f.diffusion, '--llm', f.llm, '--vae', f.vae, '--steps', '8', '--cfg-scale', '1.0', '--sampling-method', 'euler'],
+    negative: false, prompts: 'natürlich',
+  },
+  qwen: {
+    label: 'Qwen-Image 2.1 Turbo', uncensored: false, license: 'Qwen Research License (privat ok, nicht kommerziell)',
+    info: 'Das bisherige Modell: sehr gut bei Text im Bild, Logos und sauberen Illustrationen, schnell (8 Schritte). Hat einen Inhaltsfilter.',
+    speed: 'schnell', vram: 9500,
+    files: () => ({ diffusion: QWEN_Q[settings.imageQuant] ? QWEN_Q[settings.imageQuant] : QWEN_Q.Q8_0,
+      vae: [QWEN_DIR, 'qwen_image_2.1_vae_bf16.safetensors', 675508656, '71879ffd5321e6d10c3c87513e2b474b1252efa7f3dec2969214a9bf06a6dd5c', hf('unsloth/Qwen-Image-2.1-FP8', 'vae/qwen_image_2.1_vae_bf16.safetensors')],
+      llm: [QWEN_DIR, 'Qwen3-VL-8B-Instruct-UD-Q4_K_XL.gguf', 5148699488, 'e3d1a6e87c5cb31e054f2c3bc0dd82ffde052f613de5eef3665b7bd33c9b703e', hf('unsloth/Qwen3-VL-8B-Instruct-GGUF', 'Qwen3-VL-8B-Instruct-UD-Q4_K_XL.gguf')] }),
+    args: (f) => ['--diffusion-model', f.diffusion, '--vae', f.vae, '--llm', f.llm, '--steps', '8', '--cfg-scale', '1.0', '--sampling-method', 'euler', '--sigmas', TURBO_SIGMAS],
+    negative: false, prompts: 'natürlich',
+  },
+};
+// eigene Modelle (SDXL / SD 1.5 / Pony / Illustrious - eine einzelne .safetensors- oder .gguf-Datei von Civitai oder Hugging Face)
+const CUSTOM_KINDS = {
+  sdxl: { label: 'SDXL / Pony / Illustrious', size: 1024, steps: '28', cfg: '6.0' },
+  sd15: { label: 'SD 1.5', size: 512, steps: '28', cfg: '7.0' },
+};
+function customModels() { return Array.isArray(settings.imgCustom) ? settings.imgCustom : []; }
+function imgModel(id) {
+  if (IMG_MODELS[id]) return Object.assign({ id }, IMG_MODELS[id], { files: typeof IMG_MODELS[id].files === 'function' ? IMG_MODELS[id].files() : IMG_MODELS[id].files });
+  const c = customModels().find((x) => x.id === id); if (!c) return null;
+  const k = CUSTOM_KINDS[c.kind] || CUSTOM_KINDS.sdxl;
+  return { id, custom: true, label: c.label, uncensored: !!c.uncensored, license: 'siehe Modellseite', info: `Eigenes Modell (${k.label}) von ${c.source}`, speed: 'mittel', vram: c.kind === 'sd15' ? 5000 : 8000,
+    url: c.page || c.url, kind: c.kind, size: k.size,
+    files: { model: [path.join('eigene', c.id), c.file, c.bytes || null, null, c.url, c.auth] },
+    args: (f) => ['-m', f.model, '--steps', k.steps, '--cfg-scale', k.cfg, '--sampling-method', 'euler_a'], negative: true, prompts: 'stichworte' };
 }
-function downloadChecked(url, file, size, sha, say) {
+const imgPath = (f) => path.join(P.imgModels, f[0], f[1]);
+const imgFileOk = (f) => { try { const st = fs.statSync(imgPath(f)); return f[2] ? st.size === f[2] : st.size > 1e6; } catch { return false; } };
+function modelReady(m) { return !!m && Object.values(m.files).every(imgFileOk); }
+function modelBytes(m) { return Object.values(m.files).reduce((a, f) => a + (f[2] || 0), 0); }
+function allImgModels() { return Object.keys(IMG_MODELS).concat(customModels().map((c) => c.id)).map(imgModel).filter(Boolean); }
+function activeImgModel() {
+  const want = settings.imageModel && imgModel(settings.imageModel);
+  if (want) return want;
+  const ready = allImgModels().find(modelReady);                                            // Altinstallation: Qwen war schon da
+  return ready || imgModel('chroma');
+}
+const sdExe = () => findFile(P.imgEngine, IS_WIN ? 'sd-cli.exe' : 'sd-cli', 3);
+// alte Ablage (bis 1.8.1 lagen die Qwen-Dateien direkt in modelle/bild/qwen-image-2.1-turbo) bleibt gleich - passt schon
+function imageState() {
+  const act = activeImgModel(), exe = sdExe();
+  const models = allImgModels().map((m) => ({ id: m.id, label: m.label, uncensored: m.uncensored, recommended: !!m.recommended, custom: !!m.custom, license: m.license, info: m.info, speed: m.speed,
+    url: m.url || null, kind: m.kind || null, installed: modelReady(m), sizeGb: modelBytes(m) ? Math.round(modelBytes(m) / 1e8) / 10 : null, active: m.id === act.id,
+    installing: !!runningJob('Bildmodell ' + m.label) }));
+  return { engine: !!exe, model: act.id, modelLabel: act.label, ready: !!exe && modelReady(act), models, quant: QWEN_Q[settings.imageQuant] ? settings.imageQuant : 'Q8_0',
+    installing: !!runningJob('Bildgenerator') || models.some((m) => m.installing), sizeGb: Math.round(modelBytes(act) / 1e8) / 10,
+    inChat: !!mcpServers(readJson(P.ocJson, {})).bilder, civitaiKey: !!settings.civitaiKey };
+}
+function downloadChecked(url, file, size, sha, say, headers) {
   return (async () => {
-    if (fileOk(file, size)) { say('Schon da: ' + path.basename(file)); return; }
+    if (size ? fileOk(file, size) : exists(file)) { say('Schon da: ' + path.basename(file)); return; }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const part = file + '.part';
-    say(`Lade ${path.basename(file)} (${(size / 1e9).toFixed(1)} GB) ...`);
-    await download(url, part, say);
-    say('Pruefe die Datei ...');
-    const h = crypto.createHash('sha256');
-    await new Promise((res, rej) => fs.createReadStream(part).on('data', (d) => h.update(d)).on('end', res).on('error', rej));
-    if (h.digest('hex') !== sha) { fs.rmSync(part, { force: true }); throw new Error(path.basename(file) + ': Pruefsumme stimmt nicht - Download beschaedigt, bitte nochmal versuchen.'); }
+    say(`Lade ${path.basename(file)}${size ? ` (${(size / 1e9).toFixed(1)} GB)` : ''} ...`);
+    await download(url, part, say, 0, headers);
+    if (size && fs.statSync(part).size !== size) { fs.rmSync(part, { force: true }); throw new Error(path.basename(file) + ': unvollstaendig heruntergeladen - bitte nochmal versuchen.'); }
+    if (sha) {
+      say('Pruefe die Datei ...');
+      const h = crypto.createHash('sha256');
+      await new Promise((res, rej) => fs.createReadStream(part).on('data', (d) => h.update(d)).on('end', res).on('error', rej));
+      if (h.digest('hex') !== sha) { fs.rmSync(part, { force: true }); throw new Error(path.basename(file) + ': Pruefsumme stimmt nicht - Download beschaedigt, bitte nochmal versuchen.'); }
+    }
     fs.renameSync(part, file);
   })();
 }
+function fileOk(f, size) { try { return fs.statSync(f).size === size; } catch { return false; } }
 async function unzip(zip, dest) {
   fs.rmSync(dest, { recursive: true, force: true }); fs.mkdirSync(dest, { recursive: true });
   if (IS_WIN) return run(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', zip, '-C', dest]);
@@ -999,26 +1065,84 @@ async function unzip(zip, dest) {
   const py = path.join(path.dirname(P.strataBin), 'python', 'bin', 'python3');           // Stratas eigenes Python kann zip
   return run(exists(py) ? py : 'python3', ['-m', 'zipfile', '-e', zip, dest]);
 }
-async function installImages(say) {
-  const q = imgQuant();
-  if (!sdExe()) {
-    const a = await latestAsset('leejet/stable-diffusion.cpp', IS_WIN ? /bin-win-vulkan-x64\.zip$/ : /bin-Linux-.*x86_64-vulkan\.zip$/);
-    const zip = path.join(P.temp, a.name);
-    say('Lade das Bildprogramm (stable-diffusion.cpp, Vulkan) ...'); await download(a.browser_download_url, zip, say);
-    const r = await unzip(zip, P.imgEngine); try { fs.unlinkSync(zip); } catch { }
-    if (r.code !== 0 || !sdExe()) throw new Error('Bildprogramm konnte nicht entpackt werden: ' + r.out);
-    if (!IS_WIN) fs.chmodSync(sdExe(), 0o755);
+async function installImageEngine(say) {
+  if (sdExe()) return;
+  const a = await latestAsset('leejet/stable-diffusion.cpp', IS_WIN ? /bin-win-vulkan-x64\.zip$/ : /bin-Linux-.*x86_64-vulkan\.zip$/);
+  const zip = path.join(P.temp, a.name);
+  say('Lade das Bildprogramm (stable-diffusion.cpp, Vulkan) ...'); await download(a.browser_download_url, zip, say);
+  const r = await unzip(zip, P.imgEngine); try { fs.unlinkSync(zip); } catch { }
+  if (r.code !== 0 || !sdExe()) throw new Error('Bildprogramm konnte nicht entpackt werden: ' + r.out);
+  if (!IS_WIN) fs.chmodSync(sdExe(), 0o755);
+}
+async function installImageModel(id, say, use = true) {
+  const m = imgModel(id); if (!m) throw new Error('Unbekanntes Bildmodell');
+  await installImageEngine(say);
+  say(`Bildmodell ${m.label} - Lizenz: ${m.license}`);
+  for (const f of Object.values(m.files)) {
+    const headers = f[5] === 'civitai' && settings.civitaiKey ? { Authorization: 'Bearer ' + settings.civitaiKey } : null;
+    await downloadChecked(f[4], imgPath(f), f[2], f[3], say, headers);
   }
-  say('Lizenz-Hinweis: Qwen-Image-2.1-Turbo steht unter der Qwen Research License - fuer private Bilder ok, vor kommerzieller Nutzung die Lizenz lesen: https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/main/LICENSE');
-  for (const n of [q, 'vae', 'llm']) {
-    const [repo, p, size, sha] = IMG_FILES[n];
-    await downloadChecked(`https://huggingface.co/${repo}/resolve/${IMG_REV[repo]}/${p}`, imgFile(n), size, sha, say);
+  if (m.custom) { const c = customModels().find((x) => x.id === id); if (c && !c.bytes) { c.bytes = fs.statSync(imgPath(m.files.model)).size; saveSettings(); } }
+  if (use) { settings.imageModel = id; saveSettings(); }
+  if (!mcpServers(readJson(P.ocJson, {})).bilder) {
+    imagesToChat(true); ensureImageRules();
+    await installSkillPkg('bild-prompts', { inline: 'bild-prompts' }, say, 'Bild-Prompts wie ChatGPT');
+    if (oc) await ocRestart(say);
+  } else ensureImageRules();
+  say(`Fertig! ${m.label} ist ${use ? 'jetzt dein Bildmodell' : 'installiert'}. Sag dem Agenten im Chat einfach, was du als Bild haben willst.`);
+}
+function deleteImageModel(id) {
+  const m = imgModel(id); if (!m) throw new Error('Unbekanntes Bildmodell');
+  const others = allImgModels().filter((x) => x.id !== id && modelReady(x)).flatMap((x) => Object.values(x.files).map(imgPath));
+  let freed = 0;
+  for (const f of Object.values(m.files)) {
+    const p = imgPath(f); if (others.includes(p)) continue;                                // gemeinsame Dateien (z. B. FLUX-VAE) behalten
+    for (const q of [p, p + '.part']) { try { freed += fs.statSync(q).size; fs.rmSync(q, { force: true }); } catch { } }
   }
-  imagesToChat(true);
-  ensureImageRules();
-  await installSkillPkg('bild-prompts', { inline: 'bild-prompts' }, say, 'Bild-Prompts wie ChatGPT');
-  say('Fertig! Sag dem Agenten im Chat einfach, was du als Bild haben willst.');
-  if (oc) await ocRestart(say);
+  for (const f of Object.values(m.files)) { try { fs.rmdirSync(path.dirname(imgPath(f))); } catch { } }   // leere Ordner weg
+  if (m.custom) { settings.imgCustom = customModels().filter((x) => x.id !== id); }
+  if (settings.imageModel === id) delete settings.imageModel;
+  saveSettings();
+  return { ok: true, freedGb: Math.round(freed / 1e8) / 10 };
+}
+// eigenes Modell aus einem Link: Hugging Face (Datei-Link) oder Civitai (Modellseite / Download-Link)
+async function addCustomModel(b) {
+  const raw = String(b.url || '').trim(); let u; try { u = new URL(raw); } catch { throw new Error('Das ist kein gueltiger Link.'); }
+  const kind = CUSTOM_KINDS[b.kind] ? b.kind : 'sdxl';
+  let url, file, source, auth = null, label = String(b.label || '').trim().slice(0, 60);
+  if (/(^|\.)huggingface\.co$/.test(u.hostname)) {
+    const m = u.pathname.match(/^\/([^/]+\/[^/]+)\/(?:blob|resolve)\/([^/]+)\/(.+\.(?:safetensors|gguf|ckpt))$/i);
+    if (!m) throw new Error('Bei Hugging Face bitte den Link direkt auf die Modelldatei (.safetensors oder .gguf) nehmen - auf der Modellseite unter "Files" die Datei anklicken und den Link kopieren.');
+    url = `https://huggingface.co/${m[1]}/resolve/${m[2]}/${m[3]}`; file = path.basename(m[3]); source = 'Hugging Face (' + m[1] + ')';
+  } else if (/(^|\.)civitai\.(com|green)$/.test(u.hostname)) {
+    let ver = u.searchParams.get('modelVersionId') || (u.pathname.match(/\/api\/download\/models\/(\d+)/) || [])[1];
+    const modelId = (u.pathname.match(/\/models\/(\d+)/) || [])[1];
+    let info = null;
+    try {
+      if (!ver && modelId) { const j = await getJson(`https://civitai.com/api/v1/models/${modelId}`); info = j; ver = j.modelVersions && j.modelVersions[0] && String(j.modelVersions[0].id); }
+      else if (ver) { const j = await getJson(`https://civitai.com/api/v1/model-versions/${ver}`); info = j; }
+    } catch { }
+    if (!ver) throw new Error('Civitai-Link nicht erkannt - bitte die Modellseite (civitai.com/models/...) oder den Download-Link nehmen.');
+    const v = info && info.modelVersions ? info.modelVersions[0] : info;
+    const fileInfo = v && Array.isArray(v.files) ? (v.files.find((f) => f.primary) || v.files[0]) : null;
+    const type = info && (info.type || (info.model && info.model.type));
+    if (type && !/checkpoint/i.test(type)) throw new Error(`Das ist kein ganzes Bildmodell, sondern ein "${type}" (z. B. LoRA). Bitte ein Checkpoint-Modell nehmen.`);
+    const base = v && v.baseModel ? String(v.baseModel) : '';
+    if (/flux|sd 3|hunyuan|wan|video/i.test(base)) throw new Error(`Dieses Modell ist "${base}" - eigene Modelle gehen hier nur als SDXL/Pony/Illustrious oder SD 1.5.`);
+    url = `https://civitai.com/api/download/models/${ver}`; auth = 'civitai';
+    file = fileInfo && fileInfo.name ? path.basename(fileInfo.name) : `civitai-${ver}.safetensors`;
+    if (!label) label = ((info && (info.name || (info.model && info.model.name))) || 'Civitai ' + ver) + (v && v.name ? ' ' + v.name : '');
+    source = 'Civitai' + (base ? ' (' + base + ')' : '');
+    if (/sd 1\.5/i.test(base)) b.kind = 'sd15';
+    if (fileInfo && fileInfo.sizeKB) b.bytes = null;                                          // Groesse aus dem Download nehmen
+    if (info && (info.nsfw || (info.model && info.model.nsfw))) b.uncensored = true;
+  } else throw new Error('Bitte einen Link von huggingface.co oder civitai.com nehmen.');
+  if (!/\.(safetensors|gguf|ckpt)$/i.test(file)) file += '.safetensors';
+  const id = 'eigen-' + (label || file.replace(/\.[^.]+$/, '')).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  if (IMG_MODELS[id] || customModels().some((c) => c.id === id)) throw new Error('Dieses Modell ist schon in der Liste.');
+  const c = { id, label: label || file.replace(/\.[^.]+$/, ''), kind: CUSTOM_KINDS[b.kind] ? b.kind : kind, url, page: raw, file, source, auth, uncensored: !!b.uncensored, bytes: null };
+  settings.imgCustom = customModels().concat([c]); saveSettings();
+  return c;
 }
 // das Bild-Werkzeug fuer den Agenten (ein kleiner MCP-Server, der diese Suite fragt)
 function imagesToChat(on) {
@@ -1028,7 +1152,7 @@ function imagesToChat(on) {
     environment: { SUITE_URL: `http://127.0.0.1:${settings.port}` } };
   else delete servers.bilder;
   // ein Bild kann ein paar Minuten dauern (Strata pausieren + Bild): Werkzeug-Wartezeit hochsetzen (gilt fuer alle Plugins)
-  if (on) cfg.experimental = Object.assign({}, cfg.experimental, { mcp_timeout: Math.max(900000, (cfg.experimental || {}).mcp_timeout || 0) });
+  if (on) cfg.experimental = Object.assign({}, cfg.experimental, { mcp_timeout: Math.max(1800000, (cfg.experimental || {}).mcp_timeout || 0) });
   writeJson(P.ocJson, cfg);
 }
 const IMG_RULES_MARK = '<!-- strata-suite:bilder -->';
@@ -1038,8 +1162,9 @@ function ensureImageRules() {
 ## Bilder erzeugen
 Wenn Tim ein Bild haben will („mal mir …“, „erstelle ein Bild von …“, „zeig mir wie … aussieht“), nutze das Werkzeug **bild_erzeugen**:
 - **Lade vorher den Skill „bild-prompts“** und folge ihm: Wunsch wie ChatGPT in eine ausführliche englische Beschreibung umschreiben, Format wählen, Bild mit dem zurückgegebenen Markdown zeigen.
-- **Nachbessern:** letzte Beschreibung nehmen, nur das Gewünschte ändern, **denselben seed** benutzen.
-- Ein Bild dauert meist 20–60 Sekunden; läuft Strata gerade, pausiert die Suite es dafür kurz. Sag Tim das, wenn er fragt, warum es dauert.
+- **Nachbessern:** letzte Beschreibung nehmen, nur das Gewünschte ändern, **denselben seed** und **dasselbe modell** benutzen.
+- **Bildmodell:** Ohne Angabe gilt Tims Standard aus der Suite. Will Tim ein anderes („nimm Chroma“, „mach das mit Z-Image“), gib es im Feld **modell** an – welche installiert sind, steht in der Werkzeugbeschreibung.
+- Ein Bild dauert je nach Modell 20 Sekunden bis 3 Minuten; läuft Strata gerade, pausiert die Suite es dafür kurz. Sag Tim das, wenn er fragt, warum es dauert.
 ${IMG_RULES_MARK}-ende
 `);
   try {
@@ -1055,19 +1180,21 @@ function generateImage(b) {
   return job;
 }
 async function generateImageNow(b) {
-  const st = imageState(); if (!st.ready) throw new Error('Der Bildgenerator ist noch nicht installiert (Suite → Tab Modelle → Bildgenerator).');
+  const m = b.model ? (imgModel(b.model) || allImgModels().find((x) => x.label.toLowerCase().includes(String(b.model).toLowerCase()))) : activeImgModel();
+  if (!m) throw new Error(`Unbekanntes Bildmodell "${b.model}". Installiert: ${allImgModels().filter(modelReady).map((x) => x.id + ' (' + x.label + ')').join(', ') || 'keins'}`);
+  if (!sdExe() || !modelReady(m)) throw new Error(`Das Bildmodell ${m.label} ist noch nicht installiert (Suite → Tab Modelle → Bildgenerator).`);
   const prompt = String(b.prompt || '').trim().slice(0, 4000); if (!prompt) throw new Error('Bildbeschreibung fehlt');
   const style = IMG_STYLES[b.style] ? b.style : (IMG_STYLES[settings.imageStyle] ? settings.imageStyle : 'chatgpt');
   const fullPrompt = IMG_STYLES[style].text ? `${prompt.replace(/[\s.,;]+$/, '')}. Style: ${IMG_STYLES[style].text}` : prompt;
   const fit = (v, d) => { const n = Math.round((parseInt(v, 10) || d) / 32) * 32; return Math.max(256, Math.min(2048, n)); };
-  const w = fit(b.width, 1024), h = fit(b.height, 1024);
+  const def = m.size || 1024; const w = fit(b.width, def), h = fit(b.height, def);
   const seed = Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : Math.floor(Math.random() * 2147483647);
   const n = Math.max(1, Math.min(4, parseInt(b.n, 10) || 1));
   // Grafikspeicher: das Bildmodell braucht ~8 GB. Reicht der freie Speicher nicht, macht Strata kurz Pause
   let paused = false;
   if (strataState.up) {
     const v = IS_LINUX ? linuxVram() : null;
-    if (!v || v.free < 9500) { log('Bild: Strata pausiert fuer das Bild'); await strataStop(() => { }); paused = true; }
+    if (!v || v.free < m.vram) { log('Bild: Strata pausiert fuer das Bild'); await strataStop(() => { }); paused = true; }
   }
   const now = new Date(), pad = (x) => String(x).padStart(2, '0');
   const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -1075,15 +1202,16 @@ async function generateImageNow(b) {
   const slug = prompt.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'bild';
   const base = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${slug}-${seed}`;
   const out = path.join(dir, n > 1 ? base + '-%d.png' : base + '.png');
-  const args = ['--diffusion-model', imgFile(st.quant), '--vae', imgFile('vae'), '--llm', imgFile('llm'), '-p', fullPrompt,
-    '--steps', '8', '--cfg-scale', '1.0', '--sampling-method', 'euler', '--sigmas', TURBO_SIGMAS,
+  const fp = {}; for (const [k, f] of Object.entries(m.files)) fp[k] = imgPath(f);
+  const neg = m.negative ? (String(b.negative || '').trim().slice(0, 1000) || NEG_DEFAULT) : '';
+  const args = m.args(fp).concat(['-p', fullPrompt], neg ? ['-n', neg] : [], [
     '-W', String(w), '-H', String(h), '-s', String(seed), '-o', out,
-    '--diffusion-fa', '--offload-to-cpu', '--vae-tiling', '--vae-tile-overlap', '0.25'].concat(n > 1 ? ['-b', String(n)] : []);
+    '--diffusion-fa', '--offload-to-cpu', '--vae-tiling', '--vae-tile-overlap', '0.25'], n > 1 ? ['-b', String(n)] : []);
   const exe = sdExe();
   const env = Object.assign({}, ENV); if (!IS_WIN) env.LD_LIBRARY_PATH = [path.dirname(exe), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
   const t0 = Date.now();
-  broadcast({ type: 'image', state: 'start', prompt });
-  const r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 15 * 60000 });
+  broadcast({ type: 'image', state: 'start', prompt, model: m.label });
+  const r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 30 * 60000 });
   const secs = Math.round((Date.now() - t0) / 1000);
   if (paused) ensureStrataModel(settings.family, settings.model).catch((e) => log('Strata nach Bild: ' + e.message));   // im Hintergrund wieder hochfahren
   const files = n > 1 ? Array.from({ length: n }, (_, i) => out.replace('%d', String(i))).filter(exists) : [out].filter(exists);
@@ -1096,7 +1224,7 @@ async function generateImageNow(b) {
   const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.port}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
   broadcast({ type: 'image', state: 'done', images });
   log(`Bild fertig in ${secs} s: ${files.join(', ')}`);
-  return { ok: true, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: w, height: h, seconds: secs, images, pausedStrata: paused };
+  return { ok: true, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: w, height: h, seconds: secs, images, pausedStrata: paused };
 }
 function recentImages(limit = 60) {
   const out = [];
@@ -1502,7 +1630,7 @@ const jobStart = (title, fn) => ({ job: startJob(title, fn).id });
 
 const routes = {
   'GET /api/ping': async () => ({ ok: true, app: 'strata-suite', version: VERSION }),
-  'GET /api/info': async () => ({ root: ROOT, version: VERSION, os: OS_NAME, settings, tools: TOOLS.has, opencodeUrl: `http://127.0.0.1:${settings.opencodePort}`, strataUrl: `http://127.0.0.1:${settings.strataPort}`, ocUp: ocReady }),
+  'GET /api/info': async () => ({ root: ROOT, version: VERSION, os: OS_NAME, settings: Object.assign({}, settings, { civitaiKey: settings.civitaiKey ? '***' : undefined }), tools: TOOLS.has, opencodeUrl: `http://127.0.0.1:${settings.opencodePort}`, strataUrl: `http://127.0.0.1:${settings.strataPort}`, ocUp: ocReady }),
   'GET /api/jobs': async () => [...jobs.values()].slice(-25).map(jobView),
   // Einrichtung
   'GET /api/setup': async () => ({ steps: setupState(), running: !!runningJob('Einrichtung'), setupDone: settings.setupDone, wizardDone: settings.wizardDone, gh: await ghWho().catch(() => null), ghLogin, model: settings.model ? settings.family + ' ' + settings.model : null }),
@@ -1696,12 +1824,17 @@ const routes = {
   },
   'GET /api/update/check': async (q) => { try { return await checkUpdate(q.force === '1'); } catch (e) { return { current: VERSION, available: false, error: 'Update-Pruefung fehlgeschlagen: ' + e.message }; } },
   'POST /api/update/self': async () => { if (!IS_WIN && !IS_LINUX) throw new Error('Nur unter Windows und Linux'); return jobStart('Strata Suite aktualisieren', selfUpdate); },
-  'GET /api/images': async () => Object.assign(imageState(), { style: IMG_STYLES[settings.imageStyle] ? settings.imageStyle : 'chatgpt', styles: Object.entries(IMG_STYLES).map(([id, v]) => ({ id, label: v.label })), recent: recentImages(), quants: ['Q4_K_M', 'Q6_K', 'Q8_0'].map((q) => ({ q, gb: Math.round(IMG_FILES[q][2] / 1e8) / 10 })) }),
+  'GET /api/images': async () => Object.assign(imageState(), { style: IMG_STYLES[settings.imageStyle] ? settings.imageStyle : 'chatgpt', styles: Object.entries(IMG_STYLES).map(([id, v]) => ({ id, label: v.label })), recent: recentImages(), quants: Object.keys(QWEN_Q).map((q) => ({ q, gb: Math.round(QWEN_Q[q][2] / 1e8) / 10 })), kinds: Object.entries(CUSTOM_KINDS).map(([id, v]) => ({ id, label: v.label })) }),
   'POST /api/images/style': async (b) => { if (!IMG_STYLES[b.style]) throw new Error('Unbekannter Stil'); settings.imageStyle = b.style; saveSettings(); return { ok: true }; },
   'POST /api/images/install': async (b) => {
-    if (b.quant && ['Q4_K_M', 'Q6_K', 'Q8_0'].includes(b.quant)) { settings.imageQuant = b.quant; saveSettings(); }
-    return jobStart('Bildgenerator installieren', installImages);
+    if (b.quant && QWEN_Q[b.quant]) { settings.imageQuant = b.quant; saveSettings(); }
+    const m = imgModel(b.model || activeImgModel().id); if (!m) throw new Error('Unbekanntes Bildmodell');
+    return jobStart('Bildmodell ' + m.label, (say) => installImageModel(m.id, say, b.use !== false));
   },
+  'POST /api/images/use': async (b) => { const m = imgModel(b.model); if (!m) throw new Error('Unbekanntes Bildmodell'); if (!modelReady(m)) throw new Error(m.label + ' ist noch nicht installiert'); settings.imageModel = m.id; saveSettings(); return { ok: true }; },
+  'POST /api/images/delete': async (b) => deleteImageModel(b.model),
+  'POST /api/images/custom': async (b) => { const c = await addCustomModel(b); return Object.assign({ model: c }, await jobStart('Bildmodell ' + c.label, (say) => installImageModel(c.id, say, true))); },
+  'POST /api/images/civitai-key': async (b) => { const k = String(b.key || '').trim(); if (k) settings.civitaiKey = k; else delete settings.civitaiKey; saveSettings(); return { ok: true, set: !!k }; },
   'POST /api/images/chat': async (b) => { imagesToChat(!!b.on); if (b.on) { ensureImageRules(); if (!(settings.skillPkgs || {})['bild-prompts']) await installSkillPkg('bild-prompts', { inline: 'bild-prompts' }, () => { }, 'Bild-Prompts wie ChatGPT'); } return jobStart('Bilder im Chat ' + (b.on ? 'an' : 'aus'), async (say) => { if (oc) await ocRestart(say); }); },
   'POST /api/images/generate': async (b) => generateImage(b),
   'POST /api/images/open': async () => { fs.mkdirSync(P.pictures, { recursive: true }); openFolder(P.pictures); return { ok: true }; },

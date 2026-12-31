@@ -158,14 +158,23 @@
         „Löschen“ entfernt die Modelldateien wieder. Das aktive Modell kann nicht gelöscht werden.</p>
       <div class="card img-card" id="imgCard">
         <div class="card-head"><span>🎨 Bildgenerator</span><span class="muted" id="imgState">Lade …</span></div>
-        <p class="muted">Bilder direkt im Chat: Sag dem Agenten einfach, was du sehen willst – er zeigt dir das Bild und bessert es nach, wenn du sagst, was dir nicht passt. Läuft lokal auf deiner Grafikkarte (Qwen-Image-2.1-Turbo, dasselbe Bildmodell, das Strata nutzt). Während ein Bild entsteht, macht Strata kurz Pause, falls der Grafikspeicher nicht für beides reicht.</p>
-        <div id="imgInstall" hidden>
-          <div class="radio-row" id="imgQuantRow"></div>
-          <button class="btn primary" id="btnImgInstall">⬇ Bildgenerator installieren</button>
-          <p class="muted" style="margin-top:6px">Lizenz: Qwen Research License – für private Bilder ok; vor kommerzieller Nutzung bitte die Lizenz lesen.</p>
-        </div>
+        <p class="muted">Bilder direkt im Chat: Sag dem Agenten einfach, was du sehen willst – er zeigt dir das Bild und bessert es nach, wenn du sagst, was dir nicht passt. Läuft lokal auf deiner Grafikkarte. Während ein Bild entsteht, macht Strata kurz Pause, falls der Grafikspeicher nicht für beides reicht.</p>
+        <h4 class="img-sub">Bildmodelle</h4>
+        <div class="img-models" id="imgModels"></div>
+        <details class="img-custom">
+          <summary>➕ Eigenes Modell per Link (Civitai oder Hugging Face)</summary>
+          <p class="muted">Geht für ganze Bildmodelle („Checkpoint“) vom Typ <b>SDXL, Pony, Illustrious</b> oder <b>SD 1.5</b> – also das meiste auf Civitai. Link zur Modellseite (civitai.com/models/…) oder bei Hugging Face direkt zur .safetensors-Datei einfügen. LoRAs und FLUX-Modelle gehen hier nicht.</p>
+          <div class="search-row"><input class="search" id="imgCustomUrl" placeholder="https://civitai.com/models/…"></div>
+          <div class="search-row"><input class="search" id="imgCustomName" placeholder="Name (optional)"><select id="imgCustomKind"></select>
+            <button class="btn primary" id="btnImgCustom">⬇ Hinzufügen &amp; laden</button></div>
+          <div class="search-row"><input class="search" type="password" id="civitaiKey" autocomplete="off" placeholder="Civitai-API-Schlüssel (nur nötig, wenn Civitai den Download verweigert)">
+            <button class="btn" id="btnCivitaiKey">Speichern</button></div>
+          <small class="muted" id="civitaiKeyState"></small>
+        </details>
+        <div id="imgInstall" hidden></div>
         <div id="imgReady" hidden>
           <label>Bildstil (Standard)<select id="imgStyle"></select></label>
+          <div class="radio-row" id="imgQuantRow" hidden></div>
           <label class="toggle-row"><input type="checkbox" id="imgChat"> <span><b>Bilder im Chat</b> – der Agent darf Bilder erzeugen</span></label>
           <div class="search-row"><input class="search" id="imgPrompt" placeholder="Schnelltest auf Englisch, z. B. a dwarf blacksmith in his forge, fantasy illustration">
             <button class="btn" id="btnImgTest">Erzeugen</button><button class="btn ghost" id="btnImgFolder">📁 Ordner</button></div>

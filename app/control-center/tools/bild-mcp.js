@@ -7,7 +7,7 @@ const SUITE = process.env.SUITE_URL || 'http://127.0.0.1:4100';
 
 const TOOL = {
   name: 'bild_erzeugen',
-  description: 'Erzeugt ein Bild auf Tims PC (lokales Bildmodell Qwen-Image, dauert meist 20-60 Sekunden). '
+  description: 'Erzeugt ein Bild auf Tims PC (lokales Bildmodell, dauert je nach Modell 20 Sekunden bis 3 Minuten). '
     + 'Nutze es, wenn Tim ein Bild, eine Illustration, ein Portrait, eine Karte, ein Logo o. ä. haben will. '
     + 'prompt immer auf Englisch und ausführlich. Zum Nachbessern denselben seed wie beim letzten Bild angeben und nur die Beschreibung anpassen. '
     + 'Die Antwort enthält Markdown, mit dem du Tim das Bild zeigst.',
@@ -19,6 +19,8 @@ const TOOL = {
       height: { type: 'integer', description: 'Höhe in Pixeln (256-2048, Vielfaches von 32). Standard 1024. Hochformat 1216, Querformat 832', default: 1024 },
       seed: { type: 'integer', description: 'Zufallszahl: gleicher seed + leicht geänderte Beschreibung = gleiches Bild mit Änderung. Weglassen = neues Bild' },
       anzahl: { type: 'integer', description: 'Wie viele Varianten (1-4), Standard 1', default: 1 },
+      modell: { type: 'string', description: 'Bildmodell-Kürzel. Weglassen = Tims Standard. Beim Nachbessern dasselbe wie beim letzten Bild' },
+      negativ: { type: 'string', description: 'Nur für Modelle, die es verstehen (siehe unten): was NICHT im Bild sein soll, englische Stichworte' },
       stil: { type: 'string', enum: ['chatgpt', 'foto', 'fantasy', 'anime', 'comic', 'pixel', 'keiner'], description: 'Nur angeben, wenn Tim einen bestimmten Stil will. Sonst gilt sein Standard-Stil aus der Suite (meist chatgpt: poliert, natürliche Farben, weiches Licht)' },
     },
     required: ['prompt'],
@@ -26,7 +28,7 @@ const TOOL = {
 };
 
 function callSuite(args) {
-  const body = JSON.stringify({ prompt: args.prompt, width: args.width, height: args.height, seed: args.seed, n: args.anzahl, style: args.stil });
+  const body = JSON.stringify({ model: args.modell, negative: args.negativ, prompt: args.prompt, width: args.width, height: args.height, seed: args.seed, n: args.anzahl, style: args.stil });
   return new Promise((resolve, reject) => {
     const u = new URL('/api/images/generate', SUITE);
     const req = http.request(u, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => {
@@ -38,6 +40,25 @@ function callSuite(args) {
   });
 }
 
+// installierte Modelle in die Werkzeugbeschreibung schreiben, damit der Agent weiss, was es gibt
+function getModels() {
+  return new Promise((resolve) => {
+    http.get(new URL('/api/images', SUITE), (res) => {
+      let t = ''; res.setEncoding('utf8'); res.on('data', (d) => t += d);
+      res.on('end', () => { try { resolve(JSON.parse(t)); } catch { resolve(null); } });
+    }).on('error', () => resolve(null)).setTimeout(5000, function () { this.destroy(); resolve(null); });
+  });
+}
+async function toolList() {
+  const s = await getModels(); const t = JSON.parse(JSON.stringify(TOOL));
+  const inst = s && Array.isArray(s.models) ? s.models.filter((m) => m.installed) : [];
+  if (inst.length) {
+    t.inputSchema.properties.modell.enum = inst.map((m) => m.id);
+    t.description += '\nInstallierte Bildmodelle (Kürzel: Name): ' + inst.map((m) => `${m.id}: ${m.label}${m.active ? ' [Standard]' : ''}${m.uncensored ? ', unzensiert' : ''}${m.custom ? ', eigenes ' + (m.kind === 'sd15' ? 'SD-1.5' : 'SDXL') + '-Modell, Stichwort-Prompts' : ''}${m.id === 'chroma' || m.custom ? ', versteht negativ' : ''}`).join('; ');
+  }
+  return [t];
+}
+
 function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
 
 async function handle(m) {
@@ -45,16 +66,16 @@ async function handle(m) {
     return send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'strata-suite-bilder', version: '1.0.0' } } });
   }
   if (m.method === 'ping') return send({ jsonrpc: '2.0', id: m.id, result: {} });
-  if (m.method === 'tools/list') return send({ jsonrpc: '2.0', id: m.id, result: { tools: [TOOL] } });
+  if (m.method === 'tools/list') return send({ jsonrpc: '2.0', id: m.id, result: { tools: await toolList() } });
   if (m.method === 'tools/call') {
     const a = (m.params && m.params.arguments) || {};
     try {
       const r = await callSuite(a);
       const md = r.images.map((im, i) => `![${r.images.length > 1 ? 'Variante ' + (i + 1) : 'Bild'}](${im.url})`).join('\n');
-      const text = `Bild fertig in ${r.seconds} s (${r.width}x${r.height}, seed ${r.seed}, Stil: ${r.styleLabel}).\n`
+      const text = `Bild fertig in ${r.seconds} s mit ${r.modelLabel} (modell ${r.model}, ${r.width}x${r.height}, seed ${r.seed}, Stil: ${r.styleLabel}).\n`
         + `Zeig es Tim, indem du genau dieses Markdown in deine Antwort schreibst:\n${md}\n\n`
         + `Gespeichert unter: ${r.images.map((im) => im.file).join(', ')}\n`
-        + `Zum Nachbessern: seed ${r.seed} wiederverwenden und die Beschreibung anpassen. Verwendete Beschreibung: ${r.prompt}`;
+        + `Zum Nachbessern: seed ${r.seed} und modell ${r.model} wiederverwenden und die Beschreibung anpassen. Verwendete Beschreibung: ${r.prompt}`;
       return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } });
     } catch (e) {
       return send({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Bild fehlgeschlagen: ' + e.message }] } });
@@ -63,7 +84,7 @@ async function handle(m) {
   if (m.id !== undefined) send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Unbekannte Methode: ' + m.method } });
 }
 
-let buf = '';
+let buf = ''; const pending = new Set();
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (d) => {
   buf += d; let i;
@@ -71,7 +92,7 @@ process.stdin.on('data', (d) => {
     const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
     if (!line) continue;
     let m; try { m = JSON.parse(line); } catch { continue; }
-    handle(m).catch(() => { });
+    const pr = handle(m).catch(() => { }); pending.add(pr); pr.then(() => pending.delete(pr));
   }
 });
-process.stdin.on('end', () => process.exit(0));
+process.stdin.on('end', () => Promise.all([...pending]).then(() => process.exit(0)));

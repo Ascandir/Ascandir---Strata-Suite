@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.0
+- **Bildmodelle zur Auswahl** (Tab Modelle → Bildgenerator): installieren, wechseln und löschen wie bei den Sprachmodellen
+  - **Chroma1-HD** (neu, empfohlen): unzensiert, Apache 2.0, sehr gute Qualität bei Foto, Fantasy, Anime und Kunst – gründlicher (30 Schritte), dafür langsamer; ~15 GB
+  - **Z-Image Turbo** (neu): weitgehend ungefiltert, Apache 2.0, schnell (8 Schritte), sehr realistische Fotos; ~11 GB
+  - **Qwen-Image 2.1 Turbo** wie bisher (bleibt installiert, wer es schon hat)
+- **Eigenes Modell per Link:** Civitai-Modellseite oder Hugging-Face-Datei einfügen – SDXL, Pony, Illustrious oder SD 1.5. Optional ein Civitai-API-Schlüssel, falls Civitai den Download sonst verweigert (bleibt lokal, wird nirgends angezeigt)
+- **Im Chat wechseln:** „mach das mit Chroma“ – der Agent kennt die installierten Modelle und bleibt beim Nachbessern beim selben Modell; Chroma und eigene Modelle verstehen auch „was nicht im Bild sein soll“
+- Skill „Bild-Prompts“ kennt jetzt die Eigenheiten der Modelle (z. B. Stichwort-Prompts für Pony/Illustrious)
+
 ## 1.8.1
 - **Bilder im ChatGPT-Stil:** neuer Standard-Bildstil „Wie ChatGPT“ (poliert, natürliche Farben, weiches Kinolicht, klare Bildaufteilung); dazu Foto, Fantasy-Gemälde, Anime, Comic, Pixel Art oder kein Zusatz – Standard wählbar im Tab Modelle, im Chat kannst du jederzeit einen anderen Stil verlangen
 - **Skill „Bild-Prompts wie ChatGPT“:** der Agent schreibt deine kurzen Wünsche wie ChatGPT in ausführliche Bildbeschreibungen um, wählt das passende Format (Portrait, Szene, D&D-Token, Battlemap) und bessert gezielt nach. Wird mit dem Bildgenerator automatisch installiert
