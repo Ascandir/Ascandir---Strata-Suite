@@ -8,6 +8,7 @@ const https = require('https');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 
 const VERSION = (() => { try { return fs.readFileSync(path.join(__dirname, 'version.txt'), 'utf8').trim(); } catch { return 'dev'; } })();
@@ -38,7 +39,10 @@ const P = {
   models: path.join(ROOT, 'modelle'),
   ocRoot: path.join(ROOT, 'opencode'),
   ocConfig: path.join(ROOT, 'opencode', 'config', 'opencode'),
-  skills: path.join(ROOT, 'opencode', 'config', 'opencode', 'skills'),        // OpenCode liest <config>/skills/<name>/SKILL.md
+  skills: path.join(ROOT, 'opencode', 'config', 'opencode', 'skills'),
+  imgEngine: path.join(ROOT, 'tools', 'sd'),                          // stable-diffusion.cpp (sd-cli), fertig gebaut
+  imgModels: path.join(ROOT, 'modelle', 'bild', 'qwen-image-2.1-turbo'),
+  pictures: path.join(ROOT, 'Bilder'),                                // alle erzeugten Bilder        // OpenCode liest <config>/skills/<name>/SKILL.md
   skillsOff: path.join(ROOT, 'opencode', 'config', 'opencode', 'skills-aus'), // ausgeschaltete Skills
   gitCfg: path.join(ROOT, 'git-config', 'gitconfig'),
   ghCfg: path.join(ROOT, 'gh-config'),
@@ -940,6 +944,158 @@ async function pluginInstall(name, values) {
   return { id, title: p.title };
 }
 
+// ------------------------------------------------------------------ Bildgenerator (Qwen-Image-2.1-Turbo ueber stable-diffusion.cpp)
+// Dieselben Dateien (mit Pruefsummen) und Einstellungen, die Strata selbst fuer Bilder nutzt (terminal/tools/image/qimage.py),
+// aber mit dem fertig gebauten sd-cli von GitHub statt selbst kompiliert. Der Agent bekommt ein Werkzeug "bild_erzeugen".
+const IMG_REV = { 'unsloth/Qwen-Image-2.1-Turbo-GGUF': '5d1f9f759ea877ae556cda88dbec958b62ad3809', 'unsloth/Qwen-Image-2.1-FP8': 'bb21a8ba7f0371c19ad1f72c82a5e8fc10f39939', 'unsloth/Qwen3-VL-8B-Instruct-GGUF': 'b93a7ee713758252c555be4210c00540df954dc2' };
+const IMG_FILES = {
+  Q4_K_M: ['unsloth/Qwen-Image-2.1-Turbo-GGUF', 'qwen-image-2.1-turbo-Q4_K_M.gguf', 4199565120, '8940e8b522af886e0c0f5afddf720e82dd223cb9a43580b5f61c4d740452ac20'],
+  Q6_K: ['unsloth/Qwen-Image-2.1-Turbo-GGUF', 'qwen-image-2.1-turbo-Q6_K.gguf', 6271551296, 'f4560fb47ad863ffed7e32737d3c42988c44bd0c459606777d7ffe2e895d0a70'],
+  Q8_0: ['unsloth/Qwen-Image-2.1-Turbo-GGUF', 'qwen-image-2.1-turbo-Q8_0.gguf', 7640860480, '399d2ddc3636f36456e2f5bfa57187da4e38721bc046430317f42a9eab5b1712'],
+  vae: ['unsloth/Qwen-Image-2.1-FP8', 'vae/qwen_image_2.1_vae_bf16.safetensors', 675508656, '71879ffd5321e6d10c3c87513e2b474b1252efa7f3dec2969214a9bf06a6dd5c'],
+  llm: ['unsloth/Qwen3-VL-8B-Instruct-GGUF', 'Qwen3-VL-8B-Instruct-UD-Q4_K_XL.gguf', 5148699488, 'e3d1a6e87c5cb31e054f2c3bc0dd82ffde052f613de5eef3665b7bd33c9b703e'],
+};
+const TURBO_SIGMAS = '1.0,0.978453,0.95418,0.926626,0.89508,0.845148,0.704534,0.414568,0.0';
+const imgFile = (name) => path.join(P.imgModels, path.basename(IMG_FILES[name][1]));
+const imgQuant = () => IMG_FILES[settings.imageQuant] && settings.imageQuant !== 'vae' && settings.imageQuant !== 'llm' ? settings.imageQuant : 'Q8_0';
+const sdExe = () => findFile(P.imgEngine, IS_WIN ? 'sd-cli.exe' : 'sd-cli', 3);
+function fileOk(f, size) { try { return fs.statSync(f).size === size; } catch { return false; } }
+function imageState() {
+  const q = imgQuant();
+  const files = {}; for (const n of [q, 'vae', 'llm']) files[n] = fileOk(imgFile(n), IMG_FILES[n][2]);
+  const exe = sdExe();
+  return { engine: !!exe, files, quant: q, ready: !!exe && Object.values(files).every(Boolean), installing: !!runningJob('Bildgenerator'),
+    sizeGb: Math.round((IMG_FILES[q][2] + IMG_FILES.vae[2] + IMG_FILES.llm[2]) / 1e8) / 10, inChat: !!mcpServers(readJson(P.ocJson, {})).bilder };
+}
+function downloadChecked(url, file, size, sha, say) {
+  return (async () => {
+    if (fileOk(file, size)) { say('Schon da: ' + path.basename(file)); return; }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const part = file + '.part';
+    say(`Lade ${path.basename(file)} (${(size / 1e9).toFixed(1)} GB) ...`);
+    await download(url, part, say);
+    say('Pruefe die Datei ...');
+    const h = crypto.createHash('sha256');
+    await new Promise((res, rej) => fs.createReadStream(part).on('data', (d) => h.update(d)).on('end', res).on('error', rej));
+    if (h.digest('hex') !== sha) { fs.rmSync(part, { force: true }); throw new Error(path.basename(file) + ': Pruefsumme stimmt nicht - Download beschaedigt, bitte nochmal versuchen.'); }
+    fs.renameSync(part, file);
+  })();
+}
+async function unzip(zip, dest) {
+  fs.rmSync(dest, { recursive: true, force: true }); fs.mkdirSync(dest, { recursive: true });
+  if (IS_WIN) return run(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', zip, '-C', dest]);
+  if (which('bsdtar')) return run('bsdtar', ['-xf', zip, '-C', dest]);
+  if (which('unzip')) return run('unzip', ['-q', '-o', zip, '-d', dest]);
+  const py = path.join(path.dirname(P.strataBin), 'python', 'bin', 'python3');           // Stratas eigenes Python kann zip
+  return run(exists(py) ? py : 'python3', ['-m', 'zipfile', '-e', zip, dest]);
+}
+async function installImages(say) {
+  const q = imgQuant();
+  if (!sdExe()) {
+    const a = await latestAsset('leejet/stable-diffusion.cpp', IS_WIN ? /bin-win-vulkan-x64\.zip$/ : /bin-Linux-.*x86_64-vulkan\.zip$/);
+    const zip = path.join(P.temp, a.name);
+    say('Lade das Bildprogramm (stable-diffusion.cpp, Vulkan) ...'); await download(a.browser_download_url, zip, say);
+    const r = await unzip(zip, P.imgEngine); try { fs.unlinkSync(zip); } catch { }
+    if (r.code !== 0 || !sdExe()) throw new Error('Bildprogramm konnte nicht entpackt werden: ' + r.out);
+    if (!IS_WIN) fs.chmodSync(sdExe(), 0o755);
+  }
+  say('Lizenz-Hinweis: Qwen-Image-2.1-Turbo steht unter der Qwen Research License - fuer private Bilder ok, vor kommerzieller Nutzung die Lizenz lesen: https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/main/LICENSE');
+  for (const n of [q, 'vae', 'llm']) {
+    const [repo, p, size, sha] = IMG_FILES[n];
+    await downloadChecked(`https://huggingface.co/${repo}/resolve/${IMG_REV[repo]}/${p}`, imgFile(n), size, sha, say);
+  }
+  imagesToChat(true);
+  ensureImageRules();
+  say('Fertig! Sag dem Agenten im Chat einfach, was du als Bild haben willst.');
+  if (oc) await ocRestart(say);
+}
+// das Bild-Werkzeug fuer den Agenten (ein kleiner MCP-Server, der diese Suite fragt)
+function imagesToChat(on) {
+  const cfg = readJson(P.ocJson, null); if (!cfg) return;
+  const servers = mcpServers(cfg);
+  if (on) servers.bilder = { type: 'local', command: [IS_WIN ? path.join(P.node, 'node.exe') : path.join(P.nodeBin, 'node'), path.join(HERE, 'tools', 'bild-mcp.js')],
+    environment: { SUITE_URL: `http://127.0.0.1:${settings.port}` } };
+  else delete servers.bilder;
+  // ein Bild kann ein paar Minuten dauern (Strata pausieren + Bild): Werkzeug-Wartezeit hochsetzen (gilt fuer alle Plugins)
+  if (on) cfg.experimental = Object.assign({}, cfg.experimental, { mcp_timeout: Math.max(900000, (cfg.experimental || {}).mcp_timeout || 0) });
+  writeJson(P.ocJson, cfg);
+}
+const IMG_RULES_MARK = '<!-- strata-suite:bilder -->';
+function ensureImageRules() {
+  const f = path.join(P.ocConfig, 'AGENTS.md'); if (!fs.existsSync(f)) return;
+  const block = eol(`${IMG_RULES_MARK}
+## Bilder erzeugen
+Wenn Tim ein Bild haben will („mal mir …“, „erstelle ein Bild von …“, „zeig mir wie … aussieht“), nutze das Werkzeug **bild_erzeugen**:
+- Schreibe die Bildbeschreibung (prompt) auf **Englisch**, ausführlich: Motiv, Stil (z. B. fantasy illustration, photo, pixel art), Licht, Farben, Blickwinkel. Text, der im Bild stehen soll, in Anführungszeichen.
+- Format passend wählen: Hochformat 832x1216 (Figuren, Charaktere), Querformat 1216x832 (Landschaften, Szenen), sonst 1024x1024.
+- Zeig Tim das Bild in deiner Antwort mit dem Markdown, das das Werkzeug zurückgibt (![...](http://127.0.0.1:...)), und nenne kurz die Bildbeschreibung.
+- **Nachbessern:** Will Tim etwas ändern, nimm die letzte Bildbeschreibung, ändere nur das Gewünschte und benutze **denselben seed**, damit der Rest gleich bleibt. Will er etwas ganz Neues oder „eine andere Variante“, lass den seed weg.
+- Ein Bild dauert meist 20–60 Sekunden; läuft Strata gerade, pausiert die Suite es dafür kurz. Sag Tim das, wenn er fragt, warum es dauert.
+${IMG_RULES_MARK}-ende
+`);
+  try {
+    let t = fs.readFileSync(f, 'utf8'); const a = t.indexOf(IMG_RULES_MARK), b = t.indexOf(IMG_RULES_MARK + '-ende');
+    t = a !== -1 && b !== -1 ? t.slice(0, a) + block.trimEnd() + t.slice(b + (IMG_RULES_MARK + '-ende').length) : t.trimEnd() + eol('\n\n') + block;
+    fs.writeFileSync(f, t);
+  } catch (e) { log('Bild-Regeln: ' + e.message); }
+}
+let imgQueue = Promise.resolve();
+function generateImage(b) {
+  const job = imgQueue.then(() => generateImageNow(b));
+  imgQueue = job.catch(() => { });
+  return job;
+}
+async function generateImageNow(b) {
+  const st = imageState(); if (!st.ready) throw new Error('Der Bildgenerator ist noch nicht installiert (Suite → Tab Modelle → Bildgenerator).');
+  const prompt = String(b.prompt || '').trim().slice(0, 4000); if (!prompt) throw new Error('Bildbeschreibung fehlt');
+  const fit = (v, d) => { const n = Math.round((parseInt(v, 10) || d) / 32) * 32; return Math.max(256, Math.min(2048, n)); };
+  const w = fit(b.width, 1024), h = fit(b.height, 1024);
+  const seed = Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : Math.floor(Math.random() * 2147483647);
+  const n = Math.max(1, Math.min(4, parseInt(b.n, 10) || 1));
+  // Grafikspeicher: das Bildmodell braucht ~8 GB. Reicht der freie Speicher nicht, macht Strata kurz Pause
+  let paused = false;
+  if (strataState.up) {
+    const v = IS_LINUX ? linuxVram() : null;
+    if (!v || v.free < 9500) { log('Bild: Strata pausiert fuer das Bild'); await strataStop(() => { }); paused = true; }
+  }
+  const now = new Date(), pad = (x) => String(x).padStart(2, '0');
+  const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const dir = path.join(P.pictures, day); fs.mkdirSync(dir, { recursive: true });
+  const slug = prompt.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'bild';
+  const base = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${slug}-${seed}`;
+  const out = path.join(dir, n > 1 ? base + '-%d.png' : base + '.png');
+  const args = ['--diffusion-model', imgFile(st.quant), '--vae', imgFile('vae'), '--llm', imgFile('llm'), '-p', prompt,
+    '--steps', '8', '--cfg-scale', '1.0', '--sampling-method', 'euler', '--sigmas', TURBO_SIGMAS,
+    '-W', String(w), '-H', String(h), '-s', String(seed), '-o', out,
+    '--diffusion-fa', '--offload-to-cpu', '--vae-tiling', '--vae-tile-overlap', '0.25'].concat(n > 1 ? ['-b', String(n)] : []);
+  const exe = sdExe();
+  const env = Object.assign({}, ENV); if (!IS_WIN) env.LD_LIBRARY_PATH = [path.dirname(exe), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+  const t0 = Date.now();
+  broadcast({ type: 'image', state: 'start', prompt });
+  const r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 15 * 60000 });
+  const secs = Math.round((Date.now() - t0) / 1000);
+  if (paused) ensureStrataModel(settings.family, settings.model).catch((e) => log('Strata nach Bild: ' + e.message));   // im Hintergrund wieder hochfahren
+  const files = n > 1 ? Array.from({ length: n }, (_, i) => out.replace('%d', String(i))).filter(exists) : [out].filter(exists);
+  if (!files.length) {
+    const tail = r.out.trim().split(/\r?\n/).slice(-6).join(' | ');
+    const hint = /vulkan|vk_|VkResult|no.*device/i.test(r.out) ? (IS_LINUX ? ' Vulkan-Treiber fehlt? CachyOS: sudo pacman -S vulkan-radeon' : ' Grafiktreiber aktuell?') : '';
+    broadcast({ type: 'image', state: 'error' });
+    throw new Error('Das Bild konnte nicht erzeugt werden: ' + tail + hint);
+  }
+  const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.port}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
+  broadcast({ type: 'image', state: 'done', images });
+  log(`Bild fertig in ${secs} s: ${files.join(', ')}`);
+  return { ok: true, prompt, seed, width: w, height: h, seconds: secs, images, pausedStrata: paused };
+}
+function recentImages(limit = 60) {
+  const out = [];
+  for (const d of listDirs(P.pictures).sort().reverse()) {
+    let fsx = []; try { fsx = fs.readdirSync(path.join(P.pictures, d)).filter((f) => f.endsWith('.png')).sort().reverse(); } catch { }
+    for (const f of fsx) { out.push({ name: f, url: `/bilder/${encodeURIComponent(d)}/${encodeURIComponent(f)}` }); if (out.length >= limit) return out; }
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ Ordner / Terminal oeffnen (mit der normalen Desktop-Umgebung)
 function openFolder(dir) {
   if (IS_WIN) return spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref();
@@ -1529,6 +1685,14 @@ const routes = {
   },
   'GET /api/update/check': async (q) => { try { return await checkUpdate(q.force === '1'); } catch (e) { return { current: VERSION, available: false, error: 'Update-Pruefung fehlgeschlagen: ' + e.message }; } },
   'POST /api/update/self': async () => { if (!IS_WIN && !IS_LINUX) throw new Error('Nur unter Windows und Linux'); return jobStart('Strata Suite aktualisieren', selfUpdate); },
+  'GET /api/images': async () => Object.assign(imageState(), { recent: recentImages(), quants: ['Q4_K_M', 'Q6_K', 'Q8_0'].map((q) => ({ q, gb: Math.round(IMG_FILES[q][2] / 1e8) / 10 })) }),
+  'POST /api/images/install': async (b) => {
+    if (b.quant && ['Q4_K_M', 'Q6_K', 'Q8_0'].includes(b.quant)) { settings.imageQuant = b.quant; saveSettings(); }
+    return jobStart('Bildgenerator installieren', installImages);
+  },
+  'POST /api/images/chat': async (b) => { imagesToChat(!!b.on); if (b.on) ensureImageRules(); return jobStart('Bilder im Chat ' + (b.on ? 'an' : 'aus'), async (say) => { if (oc) await ocRestart(say); }); },
+  'POST /api/images/generate': async (b) => generateImage(b),
+  'POST /api/images/open': async () => { fs.mkdirSync(P.pictures, { recursive: true }); openFolder(P.pictures); return { ok: true }; },
   'GET /api/gpu': async () => ({ os: OS_NAME, vram: IS_LINUX ? linuxVram() : null, processes: IS_LINUX ? vramByProcess() : [], reserve: settings.vramReserveMib, budget: settings.vramBudgetMib }),
   'POST /api/gpu': async (b) => {
     const v = b.vramReserveMib == null ? (settings.vramReserveMib || 0) : Math.max(0, Math.min(16384, parseInt(b.vramReserveMib, 10) || 0));
@@ -1570,6 +1734,12 @@ const server = http.createServer(async (req, res) => {
     catch (e) { log('Fehler', url.pathname, e && e.stack || e); send(res, 400, { error: String(e && e.message || e) }); }
     return;
   }
+  if (url.pathname.startsWith('/bilder/')) {   // erzeugte Bilder (fuer den Chat und die Galerie)
+    const f = path.join(P.pictures, path.normalize(decodeURIComponent(url.pathname.slice(8))).replace(/^([\\/]|\.\.)+/, ''));
+    if (!f.startsWith(P.pictures + path.sep) || !f.endsWith('.png') || !exists(f)) { res.writeHead(404); return res.end('Nicht gefunden'); }
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=86400', 'access-control-allow-origin': '*' });
+    return fs.createReadStream(f).pipe(res);
+  }
   const p = url.pathname === '/' ? '/index.html' : url.pathname;
   const file = path.join(PUBLIC, path.normalize(p).replace(/^([\\/])+/, ''));
   if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('Nicht gefunden'); }
@@ -1584,7 +1754,7 @@ server.listen(settings.port, '127.0.0.1', async () => {
   if (!settings.setupDone) { runSetup(); return; }      // Ersteinrichtung startet von selbst
   try {
     if (!settings.chatModels) await refreshChatModels();
-    applyOcConfig(); ensureSkillRules();
+    applyOcConfig(); ensureSkillRules(); if (imageState().inChat) ensureImageRules();
   } catch (e) { log('Konnte Agenten-Einstellungen nicht anpassen: ' + e.message); }
   if (TOOLS.has.opencode) startJob('Agent starten', ocStart);
   if (TOOLS.has.strata) readStrataKey().catch(() => { });

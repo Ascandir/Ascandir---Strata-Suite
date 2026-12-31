@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0
+- **Bildgenerator im Chat:** Sag dem Agenten einfach, was du sehen willst („mal mir einen Zwergenschmied in seiner Schmiede“). Er erzeugt das Bild, zeigt es direkt im Chat und bessert nach, wenn du sagst, was dir nicht passt (gleicher Seed, angepasste Beschreibung)
+- Läuft lokal auf der Grafikkarte: Qwen-Image-2.1-Turbo (dasselbe Bildmodell und dieselben Dateien mit Prüfsummen wie bei Strata) über das fertig gebaute stable-diffusion.cpp mit Vulkan – Windows und Linux, nichts zu kompilieren
+- Reicht der Grafikspeicher nicht für beides, pausiert die Suite Strata für das Bild kurz und startet es danach wieder
+- Tab Modelle → „Bildgenerator“: Installieren (Qualität wählbar, ~10–14 GB), Bilder im Chat ein/aus, Schnelltest, Galerie; alle Bilder liegen im Programmordner unter „Bilder“
+
 ## 1.7.1
 - **„Installiert“ stimmt jetzt pro Modell:** Alle Varianten einer Familie (z. B. Qwen4 Compact, UD-IQ4_XS, unzensiert) liegen bei Strata im selben Ordner – die Suite hielt deshalb jede Variante für installiert, sobald eine da war. Jetzt nutzt sie Stratas eigene Prüfung pro Modell
 - **Löschen entfernt nur noch die Dateien dieses Modells.** Gemeinsame Dateien, die ein anderes installiertes Modell braucht, bleiben (vorher hätte das Löschen einer Variante alle Varianten der Familie mitgelöscht)

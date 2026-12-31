@@ -26,7 +26,7 @@ function showView(v) {
   $$('.view').forEach((s) => s.classList.toggle('on', s.id === 'view-' + v));
   if (v === 'github') loadRepos();
   if (v === 'catalog') { loadCatalog(); loadAgents(); }
-  if (v === 'models') { loadModels(); loadWatch(true); loadStrataCatalog(false); }
+  if (v === 'models') { loadModels(); loadWatch(true); loadStrataCatalog(false); loadImages(); }
   if (v === 'settings') { loadJobs(); loadVersions(); loadNetwork(); checkSuiteUpdate(false); }
   if (v === 'setup') loadSetup();
 }
@@ -111,13 +111,14 @@ function connectLive() {
     const m = JSON.parse(e.data);
     if (m.type === 'strata') onStrata(m.s);
     else if (m.type === 'oc') { const was = state.ocUp; state.ocUp = m.up; renderStatusChips(); if (m.up && !was) { loadAgents(); refreshSessions(); } }
-    else if (m.type === 'job') { renderJob(m.job); if (m.job.state !== 'running') { loadInfo(); if (m.job.title === 'Einrichtung') loadSetup(); } if (m.job.title === 'Einrichtung') setupLastLine(m.job); }
+    else if (m.type === 'job') { renderJob(m.job); if (m.job.state !== 'running') { loadInfo(); if (m.job.title === 'Einrichtung') loadSetup(); } if (m.job.title === 'Einrichtung') setupLastLine(m.job); if (/^Bild/.test(m.job.title) && m.job.state !== 'running' && state.view === 'models') loadImages(); }
     else if (m.type === 'setup') { renderSetupSteps(m.steps); if (m.done) loadInfo(); }
     else if (m.type === 'gh-login') { state.ghLogin = m.s; renderGh(); if (m.s.state === 'done') { repoCache = null; loadSetup(); } }
     else if (m.type === 'info-changed') loadInfo();
     else if (m.type === 'network-changed') { if (state.view === 'settings') loadNetwork(); }
     else if (m.type === 'projects-changed') { loadProjects().then(() => { if (state.view === 'github') renderRepos(); }); }
     else if (m.type === 'catalog-changed') { loadCatalog(); loadAgents(); }
+    else if (m.type === 'image') { if (m.state === 'start') toast('🎨 Bild wird erzeugt …'); else if (m.state === 'done') { toast('🎨 Bild fertig'); if (state.view === 'models') loadImages(); } }
     else if (m.type === 'models-changed') { loadInfo(); if (state.view === 'models') { loadModels(); loadStrataCatalog(true); } }
     else if (m.type === 'shutdown') onShutdownStep(m.step);
     else if (m.type === 'update') { state.update = m.info; renderUpdate(); }
@@ -450,6 +451,33 @@ async function loadModels() {
   });
 }
 $('#btnReloadModels').onclick = loadModels;
+// ------------------------------------------------------------------ Bildgenerator
+async function loadImages() {
+  let s; try { s = await api('/api/images'); } catch (e) { $('#imgState').textContent = e.message; return; }
+  $('#imgState').textContent = s.installing ? 'wird installiert …' : s.ready ? (s.inChat ? '✅ bereit, im Chat aktiv' : 'installiert, im Chat aus') : 'nicht installiert';
+  $('#imgInstall').hidden = s.ready; $('#imgReady').hidden = !s.ready;
+  if (!s.ready) {
+    const label = { Q8_0: 'beste Qualität (empfohlen bei 16 GB)', Q6_K: 'gut', Q4_K_M: 'klein, für 8 GB' };
+    $('#imgQuantRow').innerHTML = s.quants.map((x) => `<label><input type="radio" name="imgq" value="${x.q}" ${x.q === s.quant ? 'checked' : ''}> ${label[x.q]} · ${(x.gb + 5.8).toFixed(1)} GB</label>`).join('');
+    $('#btnImgInstall').disabled = s.installing;
+  } else {
+    $('#imgChat').checked = s.inChat;
+    $('#imgGallery').innerHTML = s.recent.map((im) => `<a href="${im.url}" target="_blank" rel="noopener" title="${esc(im.name)}"><img src="${im.url}" loading="lazy" alt=""></a>`).join('') || '<small class="muted">Noch keine Bilder – frag den Agenten im Chat oder probier den Schnelltest.</small>';
+  }
+}
+$('#btnImgInstall').onclick = async () => {
+  const q = ($('input[name=imgq]:checked') || {}).value;
+  try { await api('/api/images/install', { quant: q }); toast('Bildgenerator wird installiert – Fortschritt unten rechts'); loadImages(); } catch (e) { toast(e.message, true); }
+};
+$('#imgChat').onchange = () => api('/api/images/chat', { on: $('#imgChat').checked }).then(() => { toast($('#imgChat').checked ? 'Der Agent kann jetzt Bilder erzeugen' : 'Bilder im Chat aus'); loadImages(); }).catch((e) => toast(e.message, true));
+$('#btnImgFolder').onclick = () => api('/api/images/open', {}).catch((e) => toast(e.message, true));
+$('#btnImgTest').onclick = async () => {
+  const prompt = $('#imgPrompt').value.trim(); if (!prompt) return toast('Bitte eine Beschreibung eingeben', true);
+  $('#btnImgTest').disabled = true; $('#btnImgTest').textContent = 'Erzeuge …';
+  try { const r = await api('/api/images/generate', { prompt }); toast(`Bild fertig in ${r.seconds} s`); loadImages(); }
+  catch (e) { toast(e.message, true); }
+  finally { $('#btnImgTest').disabled = false; $('#btnImgTest').textContent = 'Erzeugen'; }
+};
 function bindDownload(root) {
   $$(root + ' [data-dl]').forEach((b) => b.onclick = async () => {
     const [family, model] = b.dataset.dl.split('|');

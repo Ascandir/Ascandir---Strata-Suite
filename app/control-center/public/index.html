@@ -156,6 +156,21 @@
         <button class="btn small" id="btnReloadModels" style="margin-left:auto">↻ Aktualisieren</button></div>
       <p class="muted">„Installieren &amp; verwenden“ lädt ein Modell einmalig herunter (viele GB, in deinen Strata-Ordner) und startet Strata damit neu.
         „Löschen“ entfernt die Modelldateien wieder. Das aktive Modell kann nicht gelöscht werden.</p>
+      <div class="card img-card" id="imgCard">
+        <div class="card-head"><span>🎨 Bildgenerator</span><span class="muted" id="imgState">Lade …</span></div>
+        <p class="muted">Bilder direkt im Chat: Sag dem Agenten einfach, was du sehen willst – er zeigt dir das Bild und bessert es nach, wenn du sagst, was dir nicht passt. Läuft lokal auf deiner Grafikkarte (Qwen-Image-2.1-Turbo, dasselbe Bildmodell, das Strata nutzt). Während ein Bild entsteht, macht Strata kurz Pause, falls der Grafikspeicher nicht für beides reicht.</p>
+        <div id="imgInstall" hidden>
+          <div class="radio-row" id="imgQuantRow"></div>
+          <button class="btn primary" id="btnImgInstall">⬇ Bildgenerator installieren</button>
+          <p class="muted" style="margin-top:6px">Lizenz: Qwen Research License – für private Bilder ok; vor kommerzieller Nutzung bitte die Lizenz lesen.</p>
+        </div>
+        <div id="imgReady" hidden>
+          <label class="toggle-row"><input type="checkbox" id="imgChat"> <span><b>Bilder im Chat</b> – der Agent darf Bilder erzeugen</span></label>
+          <div class="search-row"><input class="search" id="imgPrompt" placeholder="Schnelltest auf Englisch, z. B. a dwarf blacksmith in his forge, fantasy illustration">
+            <button class="btn" id="btnImgTest">Erzeugen</button><button class="btn ghost" id="btnImgFolder">📁 Ordner</button></div>
+          <div class="img-gallery" id="imgGallery"></div>
+        </div>
+      </div>
       <div class="card watch-card">
         <div class="card-head"><span>🔭 Modell-Wächter</span><span class="muted" id="watchChecked"></span>
           <button class="btn small" id="btnWatchNow">Jetzt prüfen</button></div>

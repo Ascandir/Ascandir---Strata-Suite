@@ -260,3 +260,7 @@ dialog label small.muted { display: block; font-weight: 400; margin: 2px 0; }
 .vram-bar span.warm { background: #e0a030; } .vram-bar span.hot { background: #e05050; }
 .vram-procs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; font-size: 12px; }
 .vram-procs div { display: flex; justify-content: space-between; border-bottom: 1px dashed var(--line); padding: 2px 0; }
+
+.img-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin-top: 10px; }
+.img-gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.img-gallery a:hover img { border-color: var(--accent); }
