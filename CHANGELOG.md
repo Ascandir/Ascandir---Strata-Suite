@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.2
+- **„Strata aktualisieren“ holt jetzt alles:** vorher kam nur die Engine, das Strata-Terminal mit der Modellliste blieb alt. Jetzt: Terminal + Modellliste + Engine + Control, danach startet Strata wieder
+- Unter Einstellungen → Updates steht die installierte und die neueste Strata-Version
+- **Neue Empfehlung: Qwen4-35B-A3B Compact** – laut Strata-Community auf der RX 9070 XT über 100 Tokens/s beim Programmieren; dazu Qwen4 UD-IQ4_XS als genauere Variante. Qwen3.8-Flash-Next bleibt wählbar
+- **Schnelles Einlesen für AMD RX 9000** (Einstellungen → Grafikkarte, freiwillig): liest lange Texte etwa doppelt so schnell ein
+- Strata-Daten („Strata-Home“) bleiben jetzt auch im Programmordner
+
 ## 1.5.1
 - **Qwen4-35B-A3B** (neuestes Qwen, Dez. 2026) als Vorschlag in der Modellliste – Strata-Version „Compact“ für 16-GB-Karten, stark beim Programmieren
 - **Unzensierte Modelle:** Muse-Glimmer 1.5 30B (passt ganz auf die Grafikkarte, gut für Rollenspiel) und Qwen4-35B-A3B unzensiert als Vorschläge; in der Strata-Modellsuche neuer Filter „🔓 Unzensiert“ (24 Varianten) und „🆕 Qwen4“

@@ -117,7 +117,7 @@ function buildEnv() {
     XDG_CONFIG_HOME: path.join(P.ocRoot, 'config'), XDG_DATA_HOME: path.join(P.ocRoot, 'data'),
     XDG_CACHE_HOME: path.join(P.ocRoot, 'cache'), XDG_STATE_HOME: path.join(P.ocRoot, 'state'),
     GH_CONFIG_DIR: P.ghCfg, GIT_CONFIG_GLOBAL: P.gitCfg,
-    STRATA_DATA_DIR: P.strataData, STRATA_COMPONENTS_DIR: P.components, STRATA_NO_PATH: '1',
+    STRATA_DATA_DIR: P.strataData, STRATA_COMPONENTS_DIR: P.components, STRATA_NO_PATH: '1', STRATA_HOME: path.join(P.strataData, 'home'),
     PLAYWRIGHT_BROWSERS_PATH: path.join(P.cache, 'playwright'),
   });
   ENV.NO_PROXY = [process.env.NO_PROXY, '127.0.0.1,localhost'].filter(Boolean).join(',');
@@ -266,6 +266,23 @@ ${PROGRAM_RULES}## GitHub
 - Bevor du ein neues Repository anlegst, etwas hochlädst (push) oder ein Release veröffentlichst: sag mir kurz, was du vorhast (Repo-Name, öffentlich oder privat), und warte auf mein OK.
 - Neue Repos sind standardmäßig privat. Namensschema meiner Repos: \`Ascandir---<Projektname>\`.
 `;
+// offizieller Strata-Installer: installiert/aktualisiert das Strata-Terminal (Befehle + Modellliste) im Programmordner
+async function installStrataTerminal(say) {
+  let r;
+  if (IS_WIN) {
+    const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    r = await run(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+      'irm -TimeoutSec 120 https://github.com/Niko1221/Strata/releases/latest/download/install.ps1 | iex'], { onLine: say, timeout: 900000 });
+  } else {
+    // offizieller Linux-Installer; STRATA_DATA_DIR/STRATA_BIN_DIR zeigen in den Programmordner
+    const script = path.join(P.temp, 'strata-install.sh');
+    say('Lade den Strata-Installer ...');
+    await download(process.env.CC_STRATA_INSTALLER || 'https://github.com/Niko1221/Strata/releases/latest/download/install.sh', script);
+    r = await run('sh', [script], { onLine: say, timeout: 900000 });
+    try { fs.unlinkSync(script); } catch { }
+  }
+  return r;
+}
 const LINUX_GIT_HINT = 'Git fehlt auf dem System. Bitte einmal im Terminal eingeben:  sudo pacman -S --needed git  – danach „Einrichtung prüfen/reparieren“ klicken.';
 const SETUP_STEPS = [
   { id: 'git', label: 'Git (Versionsverwaltung)', done: () => TOOLS.has.git, run: async (say) => {
@@ -293,19 +310,7 @@ const SETUP_STEPS = [
     if (r.code !== 0) throw new Error('OpenCode konnte nicht installiert werden.');
   } },
   { id: 'strata', label: 'Strata (KI-Engine)', done: () => TOOLS.has.strata, run: async (say) => {
-    let r;
-    if (IS_WIN) {
-      const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      r = await run(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
-        'irm -TimeoutSec 120 https://github.com/Niko1221/Strata/releases/latest/download/install.ps1 | iex'], { onLine: say, timeout: 900000 });
-    } else {
-      // offizieller Linux-Installer; STRATA_DATA_DIR/STRATA_BIN_DIR zeigen in den Programmordner
-      const script = path.join(P.temp, 'strata-install.sh');
-      say('Lade den Strata-Installer ...');
-      await download(process.env.CC_STRATA_INSTALLER || 'https://github.com/Niko1221/Strata/releases/latest/download/install.sh', script);
-      r = await run('sh', [script], { onLine: say, timeout: 900000 });
-      try { fs.unlinkSync(script); } catch { }
-    }
+    const r = await installStrataTerminal(say);
     if (r.code !== 0) throw new Error('Strata konnte nicht installiert werden.');
   } },
   { id: 'base', label: 'Grundausstattung (Regeln, Agenten, Websuche)', done: () => !!settings.baseInstalled, run: async (say) => {
@@ -413,11 +418,14 @@ async function strataStart(say) {
   say('(Beim ersten Mal werden Engine und Modell heruntergeladen - das kann lange dauern. Beim normalen Start 1-3 Minuten.)');
   const args = ['launch', '--family', settings.family, '--model', settings.model, '--access', settings.access || 'lan', '--data-dir', P.models, '--yes', '--no-tui'];
   if (settings.vramReserveMib > 0) { args.push('--vram-reserve-mib', String(settings.vramReserveMib)); say(`(${settings.vramReserveMib} MB Grafikspeicher bleiben fuer den Desktop frei.)`); }
-  let r = await strata(args, { onLine: say });
+  // RX 9000 (RDNA4): laut Strata-Community-Messungen liest die Engine lange Texte damit etwa doppelt so schnell ein
+  const env = settings.amdFastPrefill ? Object.assign({}, ENV, { STRATA_ATTN_LANECELL: '0' }) : ENV;
+  if (settings.amdFastPrefill) say('(Schnelles Einlesen fuer RX 9000 ist an.)');
+  let r = await strata(args, { onLine: say, env });
   if (r.code !== 0) {
     say('Strata haengt oder laeuft mit anderen Einstellungen - wird neu gestartet ...');
     await strata(['launch', '--stop'], { onLine: say });
-    r = await strata(args, { onLine: say });
+    r = await strata(args, { onLine: say, env });
   }
   if (r.code !== 0) throw new Error('Strata konnte nicht starten (Details oben).');
   await readStrataKey();
@@ -798,11 +806,12 @@ const SECRET_RE = /(^|\/)(\.env(\..*)?|id_rsa|id_ed25519|.*\.pem|.*\.pfx|.*\.p12
 
 // ------------------------------------------------------------------ Modelle
 const MODELS = [
-  { family: 'qwen', model: 'IQ2_XS', label: 'Qwen3.8-Flash-Next IQ2_XS', note: '~39 GB – schnell, gute Qualität (empfohlen)', recommended: true },
+  { family: 'qwen4-35b-a3b', model: 'Compact', label: 'Qwen4-35B-A3B Compact', note: '~32 GB – bestes lokales Coding-Modell für 16-GB-Karten, auf der RX 9070 XT gut 100 Tokens/s (empfohlen)', recommended: true, isNew: true },
+  { family: 'qwen4-35b-a3b', model: 'UD-IQ4_XS', label: 'Qwen4-35B-A3B UD-IQ4_XS', note: '~35 GB – etwas genauer als Compact (4 Bit), ähnlich schnell', isNew: true },
+  { family: 'qwen', model: 'IQ2_XS', label: 'Qwen3.8-Flash-Next IQ2_XS', note: '~39 GB – das bisherige Modell, auf 16 GB deutlich langsamer als Qwen4' },
   { family: 'qwen', model: 'IQ3_S', label: 'Qwen3.8-Flash-Next IQ3_S', note: '~55 GB – beste Qualität, langsamer, braucht fast den ganzen RAM' },
   { family: 'qwen', model: 'Q2_0', label: 'Qwen3.8-Flash-Next Q2_0', note: '~38 GB – am schnellsten' },
   { family: 'coder', model: 'IQ1_M', label: 'Qwen3.8-Flash-Next Coder IQ1_M', note: 'stark komprimiert, schwaches Deutsch' },
-  { family: 'qwen4-35b-a3b', model: 'Compact', label: 'Qwen4-35B-A3B Compact', note: '~28 GB – neuestes Qwen (Dez. 2026), stark beim Programmieren, für 16-GB-Karten gebaut, liest Bilder', isNew: true },
   { family: 'glimmer', model: 'GSQ-RCO-CHiPS-IQ3_XXS', label: 'Muse-Glimmer 1.5 30B – unzensiert', note: '~16 GB – passt ganz auf deine Grafikkarte, sehr schnell; gut für Rollenspiel (SillyTavern)', uncensored: true },
   { family: 'qwen4-35b-a3b', model: 'GSQ-RCO-IQ3_XXS-abliterated', label: 'Qwen4-35B-A3B – unzensiert', note: '~38 GB – Qwen4 mit weniger Ablehnungen (Community-Version)', uncensored: true },
 ];
@@ -926,13 +935,14 @@ async function strataProxy(req, res, url) {
 
 // ------------------------------------------------------------------ Updates
 async function versions() {
-  const [ocv, ocl, sc] = await Promise.all([
+  const [ocv, ocl, sc, sv, sl] = await Promise.all([
     TOOLS.has.opencode ? run(TOOLS.opencode, ['--version'], { timeout: 20000 }) : { out: '' },
     run(TOOLS.npm, ['view', 'opencode-ai', 'version'], { timeout: 30000 }),
     TOOLS.has.strata ? strata(['update', '--check'], { timeout: 60000 }) : { out: 'nicht installiert' },
+    strataVersion(), latestStrataTag(),
   ]);
   const ver = (s) => (/(\d+\.\d+\.\d+)/.exec(s || '') || [])[1] || null;
-  return { app: VERSION, opencode: { installed: ver(ocv.out), latest: ver(ocl.out) }, strata: { text: sc.out.trim().split(/\r?\n/).slice(-6).join('\n') } };
+  return { app: VERSION, opencode: { installed: ver(ocv.out), latest: ver(ocl.out) }, strata: { installed: sv, latest: sl, text: sc.out.trim().split(/\r?\n/).slice(-6).join('\n') } };
 }
 async function updateAgents(say) {
   let n = 0;
@@ -952,10 +962,34 @@ async function updateOpencode(say) {
 }
 async function updateStrata(say) {
   const wasUp = strataState.up;
+  const before = await strataVersion();
   say('Aktualisiere Strata ...'); await strataStop(say);
-  const r = await strata(['update'], { onLine: say, timeout: 1800000 });
-  if (r.code !== 0) say('Strata-Update meldet einen Fehler - siehe oben.');
+  // 1) das Terminal (Befehle + Modellliste) - "strata update" allein erneuert nur Engine und Control
+  say('Hole das neueste Strata-Terminal ...');
+  const t = await installStrataTerminal(say);
+  if (t.code !== 0) say('Das Terminal-Update meldet einen Fehler - die alte Version bleibt.');
+  refreshTools();
+  // 2) Engine + Control (signiert, mit Teststart; schlaegt es fehl, bleibt die alte Engine)
+  say('Aktualisiere Engine und Control ...');
+  const r = await strata(['update', '--yes'], { onLine: say, timeout: 1800000 });
+  if (r.code !== 0) say('Engine-Update meldet einen Fehler - die alte Engine bleibt in Betrieb (siehe oben).');
+  catalogCache = null; catalogAt = 0;
+  const after = await strataVersion();
+  say(`Strata: ${before || '?'} -> ${after || '?'}`);
   if (wasUp) await strataStart(say);
+}
+async function strataVersion() {
+  if (!TOOLS.has.strata) return null;
+  const r = await strata(['--version'], { timeout: 30000 });
+  return (/strata (\d+\.\d+\.\d+)/.exec(r.out || '') || [])[1] || null;
+}
+function latestStrataTag() {
+  return new Promise((resolve) => {
+    const req = https.request('https://github.com/Niko1221/Strata/releases/latest', { method: 'HEAD', headers: { 'User-Agent': 'strata-suite' } }, (res) => {
+      res.resume(); resolve((/\/tag\/v?([\d.]+)/.exec(res.headers.location || '') || [])[1] || null);
+    });
+    req.on('error', () => resolve(null)); req.setTimeout(15000, () => { req.destroy(); resolve(null); }); req.end();
+  });
 }
 
 // ------------------------------------------------------------------ Selbst-Update (GitHub-Releases)
@@ -1277,8 +1311,8 @@ const routes = {
   'GET /api/update/check': async (q) => { try { return await checkUpdate(q.force === '1'); } catch (e) { return { current: VERSION, available: false, error: 'Update-Pruefung fehlgeschlagen: ' + e.message }; } },
   'POST /api/update/self': async () => { if (!IS_WIN && !IS_LINUX) throw new Error('Nur unter Windows und Linux'); return jobStart('Strata Suite aktualisieren', selfUpdate); },
   'POST /api/gpu': async (b) => {
-    const v = Math.max(0, Math.min(16384, parseInt(b.vramReserveMib, 10) || 0));
-    settings.vramReserveMib = v; saveSettings();
+    const v = b.vramReserveMib == null ? (settings.vramReserveMib || 0) : Math.max(0, Math.min(16384, parseInt(b.vramReserveMib, 10) || 0));
+    settings.vramReserveMib = v; if (typeof b.amdFastPrefill === 'boolean') settings.amdFastPrefill = b.amdFastPrefill; saveSettings();
     return strataState.up ? jobStart('Strata starten (Grafikspeicher)', async (say) => { await strataStop(say); await strataStart(say); }) : { ok: true };
   },
   'POST /api/shutdown': async () => {

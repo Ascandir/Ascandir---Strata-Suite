@@ -416,7 +416,7 @@ async function loadVersions() {
     const v = await api('/api/versions');
     const oc = v.opencode;
     const ocTxt = oc.installed ? (oc.latest && oc.latest !== oc.installed ? `<b style="color:var(--warn)">Update verfügbar: ${esc(oc.installed)} → ${esc(oc.latest)}</b>` : `${esc(oc.installed)} (aktuell)`) : 'unbekannt';
-    $('#versionInfo').innerHTML = `<div>OpenCode: ${ocTxt}</div><div style="margin-top:6px">Strata:</div><pre class="filelist" style="white-space:pre-wrap">${esc(v.strata.text || '–')}</pre>`;
+    $('#versionInfo').innerHTML = `<div>OpenCode: ${ocTxt}</div><div style="margin-top:6px">Strata: ${esc(v.strata.installed || '?')}${v.strata.latest ? (v.strata.installed && v.strata.latest !== v.strata.installed ? ` → <b>${esc(v.strata.latest)} verfügbar</b> (Knopf „Strata aktualisieren“ – holt Terminal, Modellliste und Engine)` : ' (aktuell)') : ''}</div><pre class="filelist" style="white-space:pre-wrap">${esc(v.strata.text || '–')}</pre>`;
   } catch (e) { $('#versionInfo').textContent = e.message; }
 }
 
@@ -457,12 +457,16 @@ async function loadInfo() {
   $('#cloudToggle').checked = !!s.allowCloud;
   document.body.dataset.os = state.info.os || 'windows';
   $$('input[name=vram]').forEach((r) => r.checked = Number(r.value) === Number(s.vramReserveMib || 0));
+  $('#amdFast').checked = !!s.amdFastPrefill;
   if (!s.wizardDone && !state.wizardShown) { state.wizardShown = true; showView('setup'); }
 }
 $('#btnAgentRestart').onclick = () => api('/api/agent/restart', {}).catch((e) => toast(e.message, true));
 $('#btnRepair').onclick = () => { api('/api/setup/run', {}).catch((e) => toast(e.message, true)); showView('setup'); };
 $('#btnOpenRoot').onclick = () => api('/api/projects/explorer', { root: true }).catch((e) => toast(e.message, true));
 $('#btnTerminal').onclick = () => api('/api/terminal', {}).then(() => toast('Terminal wird geöffnet')).catch((e) => toast(e.message, true));
+$('#amdFast').onchange = async () => {
+  try { await api('/api/gpu', { amdFastPrefill: $('#amdFast').checked }); toast($('#amdFast').checked ? 'Schnelles Einlesen an' : 'Schnelles Einlesen aus'); loadInfo(); } catch (e) { toast(e.message, true); }
+};
 $$('input[name=vram]').forEach((r) => r.onchange = async () => {
   try { await api('/api/gpu', { vramReserveMib: Number(r.value) }); toast(Number(r.value) ? `Strata lässt ${Number(r.value) / 1024} GB Grafikspeicher frei` : 'Keine Grafikspeicher-Reserve'); loadInfo(); } catch (e) { toast(e.message, true); }
 });
