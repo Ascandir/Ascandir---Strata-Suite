@@ -1009,10 +1009,8 @@ function strataCatalog(force) {
     let j = null; try { j = JSON.parse(r.out.slice(r.out.indexOf('{"ok"'))); } catch { }
     if (!j) j = { ok: false, error: 'Strata hat keine Modellliste geliefert: ' + r.out.trim().split(/\r?\n/).slice(-2).join(' ') };
     if (j.ok) {
-      // zusaetzlich mit der eigenen Pruefung im Modellordner abgleichen ("strata models explain")
-      const mine = (settings.chatModels || []).map((x) => (x.family + '|' + x.model).toLowerCase());
+      // "installiert" kommt aus Stratas eigener Pruefung (Startdatei + Dateien des Modells)
       for (const m of j.models || []) {
-        if (mine.includes((m.family + '|' + m.model).toLowerCase())) m.installed = true;
         m.uncensored = UNCENSORED_RE.test(m.model + ' ' + (m.about || ''));
         m.nvidiaOnly = /\(CUDA\)|nvidia cards only|NVFP4|Blackwell/i.test(m.model + ' ' + (m.about || ''));
         m.isNew = /^qwen4/i.test(m.family);
@@ -1027,44 +1025,62 @@ async function catalogEntry(family, model) {
   const c = await strataCatalog(false);
   return c.ok ? (c.models || []).find((m) => m.family === family && String(m.model).toLowerCase() === String(model).toLowerCase()) : null;
 }
+// Stratas eigene Pruefung pro Modell (Startdatei + deren Dateien) - "models explain" sieht nur den Ordner,
+// und alle Varianten einer Familie (z. B. Qwen4 Compact/UD-IQ4_XS/unzensiert) teilen sich einen Ordner
+async function strataModelsTool(args, timeout = 120000) {
+  const term = path.dirname(P.strataBin);
+  const py = process.env.CC_STRATA_PY || (IS_WIN ? path.join(term, 'python', 'python.exe') : path.join(term, 'python', 'bin', 'python3'));
+  const cwd = process.env.CC_STRATA_SRC || term;
+  const r = await run(py, [path.join(HERE, 'tools', 'strata_models.py'), ...args], { cwd, env: Object.assign({}, ENV, { PYTHONUTF8: '1' }), timeout });
+  try { return JSON.parse(r.out.slice(r.out.lastIndexOf('{"ok"'))); } catch { return { ok: false, error: r.out.trim().split(/\r?\n/).slice(-2).join(' ') }; }
+}
+let installedCache = null, installedAt = 0, installedRunning = null;
+function installedModels(force) {
+  if (!TOOLS.has.strata) return Promise.resolve({ ok: false, models: {} });
+  if (!force && installedCache && Date.now() - installedAt < 20000) return Promise.resolve(installedCache);
+  if (installedRunning) return installedRunning;
+  installedRunning = strataModelsTool(['status']).then((j) => { if (j.ok) { installedCache = j; installedAt = Date.now(); } return j; }).finally(() => { installedRunning = null; });
+  return installedRunning;
+}
+const forgetInstalled = () => { installedCache = null; installedAt = 0; catalogCache = null; };
 async function modelStatus(m) {
-  let j = null;
-  if (TOOLS.has.strata) {
-    const r = await strata(['models', 'explain', m.model, '--family', m.family, '--data-dir', P.models, '--output', 'json'], { timeout: 30000 });
-    try { j = JSON.parse(r.out.slice(r.out.indexOf('{'))); } catch { }
-  }
-  return Object.assign({}, m, { installed: !!(j && j.found && j.weights_bytes > 0), gb: j && j.weights_bytes ? Math.round(j.weights_bytes / 1e8) / 10 : 0, folder: j && j.folder || null, active: m.family === settings.family && m.model === settings.model });
+  const j = await installedModels(false);
+  const e = j.ok ? j.models[(m.family + '|' + m.model).toLowerCase()] : null;
+  return Object.assign({}, m, { installed: !!e, gb: e && e.bytes ? Math.round(e.bytes / 1e8) / 10 : 0, active: m.family === settings.family && m.model === settings.model });
 }
 async function deleteModel(m, say) {
   const active = m.family === settings.family && m.model === settings.model;
+  forgetInstalled();
   const st = await modelStatus(m);
-  if (!st.folder || !st.installed) throw new Error('Modell ist nicht installiert.');
-  const folder = path.resolve(st.folder), base = path.resolve(P.models);
-  if (!folder.toLowerCase().startsWith(base.toLowerCase() + path.sep)) throw new Error('Modellordner liegt nicht im Modellordner - aus Sicherheitsgruenden nicht geloescht: ' + folder);
+  if (!st.installed) throw new Error('Modell ist nicht installiert.');
   if (active) {   // das aktive Modell: Strata erst beenden, danach ist kein Modell mehr gewaehlt
     say('Das ist das aktive Modell - Strata wird beendet.');
     await strataStop(say);
     settings.family = null; settings.model = null; saveSettings(); broadcast({ type: 'info-changed' });
   }
-  say(`Loesche ${folder} (${st.gb} GB) ...`); fs.rmSync(folder, { recursive: true, force: true });
-  catalogCache = null;
+  say(`Loesche ${m.label} ...`);
+  const r = await strataModelsTool(['delete', m.family, m.model, path.resolve(P.models)]);
+  forgetInstalled();
+  if (!r.ok) throw new Error('Loeschen fehlgeschlagen: ' + r.error);
+  say(`Geloescht: ${(r.freed / 1e9).toFixed(1)} GB frei.` + (r.kept && r.kept.length ? ` ${r.kept.length} gemeinsame Datei(en) bleiben, weil ein anderes installiertes Modell sie braucht.` : ''));
 }
 // nur herunterladen und einrichten, nicht starten (Strata-Installer mit --no-start)
 async function downloadModel(m, say) {
   say(`Lade ${m.label} herunter (ohne Starten) ...`);
   const r = await strata(['install', '--yes', '--no-start', '--family', m.family, '--model', m.model, '--data-dir', P.models], { onLine: say, timeout: 6 * 3600e3 });
   if (r.code !== 0) throw new Error('Download fehlgeschlagen - siehe Meldungen oben.');
-  catalogCache = null;
+  forgetInstalled();
   await refreshChatModels(); if (applyOcConfig() && oc) await ocRestart(say);
   say('Fertig - das Modell ist installiert. Starten kannst du es im Tab Modelle oder im Chat-Modellmenü.');
   broadcast({ type: 'models-changed' });
 }
 async function useModel(family, model, say) {
-  catalogCache = null;
+  forgetInstalled();
   settings.family = family; settings.model = model; saveSettings();
   broadcast({ type: 'info-changed' });
   await strataStop(say);
   await strataStart(say);
+  forgetInstalled();
   broadcast({ type: 'models-changed' }); broadcast({ type: 'info-changed' });
 }
 // Fuer den Vermittler: sorgt dafuer, dass Strata mit genau diesem Modell laeuft (wartet auf laufende Wechsel)

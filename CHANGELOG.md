@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1
+- **„Installiert“ stimmt jetzt pro Modell:** Alle Varianten einer Familie (z. B. Qwen4 Compact, UD-IQ4_XS, unzensiert) liegen bei Strata im selben Ordner – die Suite hielt deshalb jede Variante für installiert, sobald eine da war. Jetzt nutzt sie Stratas eigene Prüfung pro Modell
+- **Löschen entfernt nur noch die Dateien dieses Modells.** Gemeinsame Dateien, die ein anderes installiertes Modell braucht, bleiben (vorher hätte das Löschen einer Variante alle Varianten der Familie mitgelöscht)
+
 ## 1.7.0
 - **Linux: Schutz vor Einfrieren.** Strata belegte beim Start allen freien Grafikspeicher minus Reserve. Brauchten Desktop, Browser oder Spiele danach mehr, fror der PC ein. Neu: **Obergrenze für Strata** (Einstellungen → Grafikkarte, Linux-Standard 10 GB) und die Reserve steigt auf 3 GB (Empfehlung von Strata für Karten, die den Desktop zeichnen)
 - **Grafikspeicher live:** belegt/frei und welche Programme wie viel Grafikspeicher nutzen
