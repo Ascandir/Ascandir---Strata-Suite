@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0
+- **Skills** – Anleitungs-Ordner mit `SKILL.md`, dasselbe Format wie bei Claude. Der Agent (OpenCode) lädt einen Skill nur, wenn er zur Aufgabe passt
+- Im Katalog mit einem Klick: **UI-Design-Skills** (Agentic Design Kit, 7 Skills: Design-Regeln, Screen-Review, KI-Einheitslook erkennen, Design-System, Verfeinern) und **Ponytail** (schlanker Code, Review, Repo-Audit, Abkürzungs-Liste)
+- **Skills von GitHub installieren:** beliebiges GitHub-Projekt eintragen, alle Skills darin werden installiert
+- Skills lassen sich ein- und ausschalten, entfernen und werden bei „Agenten & Plugins aktualisieren“ mit erneuert; alles liegt im Programmordner
+- Neuer Filter „Skills“ im Katalog
+
 ## 1.5.2
 - **„Strata aktualisieren“ holt jetzt alles:** vorher kam nur die Engine, das Strata-Terminal mit der Modellliste blieb alt. Jetzt: Terminal + Modellliste + Engine + Control, danach startet Strata wieder
 - Unter Einstellungen → Updates steht die installierte und die neueste Strata-Version

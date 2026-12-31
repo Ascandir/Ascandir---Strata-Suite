@@ -38,6 +38,8 @@ const P = {
   models: path.join(ROOT, 'modelle'),
   ocRoot: path.join(ROOT, 'opencode'),
   ocConfig: path.join(ROOT, 'opencode', 'config', 'opencode'),
+  skills: path.join(ROOT, 'opencode', 'config', 'opencode', 'skills'),        // OpenCode liest <config>/skills/<name>/SKILL.md
+  skillsOff: path.join(ROOT, 'opencode', 'config', 'opencode', 'skills-aus'), // ausgeschaltete Skills
   gitCfg: path.join(ROOT, 'git-config', 'gitconfig'),
   ghCfg: path.join(ROOT, 'gh-config'),
   cache: path.join(ROOT, 'cache'),
@@ -586,6 +588,83 @@ function setAgentEnabled(id, on) {
   const dst = path.join(on ? P.agents : P.agentsOff, id + '.md'); if (src === dst) return;
   fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.renameSync(src, dst);
 }
+// ------------------------------------------------------------------ Skills (SKILL.md-Ordner wie bei Claude; OpenCode laedt sie bei Bedarf)
+const listDirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } };
+function skillMeta(file) {
+  try {
+    const t = fs.readFileSync(file, 'utf8'); const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(t); const fm = m ? m[1] : '';
+    const get = (k) => { const r = new RegExp('^' + k + ':\\s*(.*)$', 'm').exec(fm); return r ? r[1].trim().replace(/^["']|["']$/g, '') : ''; };
+    return { name: get('name'), description: get('description') };
+  } catch { return { name: '', description: '' }; }
+}
+function findSkills(base, depth = 0, out = []) {
+  if (depth > 5) return out;
+  if (fs.existsSync(path.join(base, 'SKILL.md'))) { out.push(base); return out; }
+  for (const n of listDirs(base)) if (!/^(\.|node_modules$|benchmarks?$|tests?$)/.test(n)) findSkills(path.join(base, n), depth + 1, out);
+  return out;
+}
+function untar(file, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  return IS_WIN ? run(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xzf', file, '-C', dest]) : run('tar', ['-xzf', file, '-C', dest]);
+}
+function parseRepo(x) {
+  const m = /(?:github\.com[/:])?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/]+)(?:\/(.*))?)?\/?$/.exec(String(x || '').trim());
+  if (!m) throw new Error('Bitte ein GitHub-Projekt angeben, z. B. DietrichGebert/ponytail oder https://github.com/owner/repo');
+  return { repo: m[1] + '/' + m[2], ref: m[3] || 'HEAD', dir: (m[4] || '').replace(/\/SKILL\.md$/, '') };
+}
+async function installSkillPkg(id, src, say, title) {
+  const tmp = fs.mkdtempSync(path.join(P.temp, 'skill-'));
+  try {
+    const tgz = path.join(tmp, 'pkg.tar.gz');
+    say(`Lade ${src.repo} von GitHub ...`);
+    await download(`https://codeload.github.com/${src.repo}/tar.gz/${encodeURIComponent(src.ref || 'HEAD')}`, tgz);
+    const r = await untar(tgz, path.join(tmp, 'x')); if (r.code !== 0) throw new Error('Paket konnte nicht entpackt werden: ' + r.out);
+    const top = listDirs(path.join(tmp, 'x'))[0]; if (!top) throw new Error('Leeres Paket');
+    const base = path.join(tmp, 'x', top, src.dir || '');
+    const dirs = findSkills(base).slice(0, 40);
+    if (!dirs.length) throw new Error('In diesem Projekt wurde keine SKILL.md gefunden.');
+    const old = (settings.skillPkgs || {})[id]; const off = new Set(old ? old.off || [] : []);
+    for (const n of old ? old.names : []) for (const d of [P.skills, P.skillsOff]) fs.rmSync(path.join(d, n), { recursive: true, force: true });
+    const names = [];
+    for (const d of dirs) {
+      const meta = skillMeta(path.join(d, 'SKILL.md'));
+      const name = (meta.name || path.basename(d)).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+      if (!name || names.includes(name)) continue;
+      const owner = Object.entries(settings.skillPkgs || {}).find(([k, v]) => k !== id && v.names.includes(name));
+      if (owner) { say(`Übersprungen: „${name}“ ist schon über „${owner[1].title}“ installiert.`); continue; }
+      if (!meta.description) { say('Übersprungen (ohne Beschreibung): ' + name); continue; }
+      const dst = path.join(off.has(name) ? P.skillsOff : P.skills, name);
+      fs.rmSync(dst, { recursive: true, force: true }); fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.cpSync(d, dst, { recursive: true }); names.push(name); say('Skill: ' + name);
+    }
+    if (!names.length) throw new Error('Keine neuen Skills – alles darin ist schon installiert (oder ohne Beschreibung).');
+    settings.skillPkgs = Object.assign({}, settings.skillPkgs, { [id]: { title: title || src.repo, repo: src.repo, ref: src.ref || 'HEAD', dir: src.dir || '', names, off: [...off].filter((n) => names.includes(n)), installed: new Date().toISOString() } });
+    saveSettings();
+    say(`${names.length} Skill(s) installiert.`);
+    return names;
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+function removeSkillPkg(id) {
+  const p = (settings.skillPkgs || {})[id]; if (!p) return;
+  const others = new Set(Object.entries(settings.skillPkgs).filter(([k]) => k !== id).flatMap(([, v]) => v.names));
+  for (const n of p.names) if (!others.has(n)) for (const d of [P.skills, P.skillsOff]) fs.rmSync(path.join(d, n), { recursive: true, force: true });
+  delete settings.skillPkgs[id]; saveSettings();
+}
+function setSkillPkgEnabled(id, on) {
+  const p = (settings.skillPkgs || {})[id]; if (!p) throw new Error('Skill-Paket ist nicht installiert');
+  for (const n of p.names) {
+    const a = path.join(on ? P.skillsOff : P.skills, n), b = path.join(on ? P.skills : P.skillsOff, n);
+    if (fs.existsSync(a)) { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.rmSync(b, { recursive: true, force: true }); fs.renameSync(a, b); }
+  }
+  p.off = on ? [] : [...p.names]; saveSettings();
+}
+const skillPkgOn = (p) => p.names.some((n) => fs.existsSync(path.join(P.skills, n, 'SKILL.md')));
+async function updateSkills(say) {
+  for (const [id, p] of Object.entries(settings.skillPkgs || {})) {
+    try { await installSkillPkg(id, p, say, p.title); } catch (e) { say(`Skill-Paket ${p.title}: ${e.message}`); }
+  }
+}
+
 function installedState() {
   const servers = mcpServers(readJson(P.ocJson, {})); const agentFiles = [];
   for (const d of [P.agents, P.agentsOff]) { try { agentFiles.push(...fs.readdirSync(d).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3))); } catch { } }
@@ -595,19 +674,21 @@ function catalogView() {
   const st = installedState(); const known = new Set();
   const view = (base, installed) => {
     let enabled = false;
-    if (installed) enabled = base.type === 'mcp' ? st.servers[base.id].enabled !== false : !!(agentMeta(base.id) || {}).enabled;
+    if (installed) enabled = base.type === 'mcp' ? st.servers[base.id].enabled !== false : base.type === 'skill' ? skillPkgOn(settings.skillPkgs[base.id]) : !!(agentMeta(base.id) || {}).enabled;
+    if (base.type === 'skill' && installed) base.skills = settings.skillPkgs[base.id].names;
     return Object.assign(base, { installed, enabled });
   };
   const items = catalog().map((it) => {
     known.add(it.type + ':' + it.id);
     return view({ id: it.id, type: it.type, name: it.name, description: it.description, category: it.category, note: it.note, isDefault: !!it.default, popular: !!it.popular, needs: it.needs || null },
-      it.type === 'mcp' ? !!st.servers[it.id] : st.agentFiles.includes(it.id));
+      it.type === 'mcp' ? !!st.servers[it.id] : it.type === 'skill' ? !!(settings.skillPkgs || {})[it.id] : st.agentFiles.includes(it.id));
   });
   const src = settings.pluginSources || {};
   for (const id of Object.keys(st.servers)) if (!known.has('mcp:' + id)) {
     const s = st.servers[id], r = src[id];
     items.push(view({ id, type: 'mcp', name: r ? r.title : id, description: r ? r.description : (s.url || (s.command || []).join(' ')), category: r ? 'Aus dem MCP-Verzeichnis' : 'Eigene', custom: true, registry: r ? r.name : null }, true));
   }
+  for (const [id, p] of Object.entries(settings.skillPkgs || {})) if (!known.has('skill:' + id)) items.push(view({ id, type: 'skill', name: p.title, description: `${p.names.length} Skill(s) aus github.com/${p.repo}`, category: 'Von GitHub', custom: true }, true));
   for (const id of st.agentFiles) if (!known.has('agent:' + id)) items.push(view({ id, type: 'agent', name: id, description: (agentMeta(id) || {}).description || 'Eigener Agent', category: 'Eigene', custom: true }, true));
   return items;
 }
@@ -617,8 +698,13 @@ async function ghToken() {
   if (!/^[\w-]{20,}$/.test(t)) throw new Error('Dafür musst du bei GitHub angemeldet sein (Tab GitHub → Anmelden).');
   return t;
 }
-async function setInstalled(id, type, on) {
+async function setInstalled(id, type, on, say = () => { }) {
   const it = catalog().find((x) => x.id === id && x.type === type);
+  if (type === 'skill') {
+    if (!on) return removeSkillPkg(id);
+    if (!it) throw new Error('Unbekanntes Skill-Paket');
+    return installSkillPkg(id, it.source, say, it.name);
+  }
   if (type === 'mcp') {
     const cfg = readJson(P.ocJson, null); if (!cfg) throw new Error('Agenten-Einstellungen nicht gefunden');
     const servers = mcpServers(cfg);
@@ -636,6 +722,7 @@ async function setInstalled(id, type, on) {
   }
 }
 function setEnabled(id, type, on) {
+  if (type === 'skill') return setSkillPkgEnabled(id, on);
   if (type === 'mcp') {
     const cfg = readJson(P.ocJson, null); const s = cfg && mcpServers(cfg)[id];
     if (!s) throw new Error('Plugin ist nicht installiert');
@@ -1244,7 +1331,15 @@ const routes = {
     return { agents, mcp: m.json || {} };
   },
   'GET /api/catalog': async () => catalogView(),
-  'POST /api/catalog/set': async (b) => { await setInstalled(String(b.id), String(b.type), !!b.on); return jobStart((b.on ? 'Installiere ' : 'Entferne ') + b.id, async (say) => { if (oc) await ocRestart(say); broadcast({ type: 'catalog-changed' }); }); },
+  'POST /api/catalog/set': async (b) => {
+    if (String(b.type) === 'skill') return jobStart((b.on ? 'Skills installieren: ' : 'Skills entfernen: ') + b.id, async (say) => { await setInstalled(String(b.id), 'skill', !!b.on, say); if (oc) await ocRestart(say); broadcast({ type: 'catalog-changed' }); });
+    await setInstalled(String(b.id), String(b.type), !!b.on); return jobStart((b.on ? 'Installiere ' : 'Entferne ') + b.id, async (say) => { if (oc) await ocRestart(say); broadcast({ type: 'catalog-changed' }); });
+  },
+  'POST /api/skills/github': async (b) => {
+    const src = parseRepo(b.repo);
+    const id = 'gh-' + src.repo.toLowerCase().replace(/[^a-z0-9]+/g, '-') + (src.dir ? '-' + src.dir.toLowerCase().replace(/[^a-z0-9]+/g, '-') : '');
+    return jobStart('Skills von GitHub: ' + src.repo, async (say) => { await installSkillPkg(id, src, say, src.repo + (src.dir ? ' / ' + src.dir : '')); if (oc) await ocRestart(say); broadcast({ type: 'catalog-changed' }); });
+  },
   'POST /api/catalog/enable': async (b) => { setEnabled(String(b.id), String(b.type), !!b.on); return jobStart((b.on ? 'Einschalten: ' : 'Ausschalten: ') + b.id, async (say) => { if (oc) await ocRestart(say); broadcast({ type: 'catalog-changed' }); }); },
   'POST /api/catalog/agent': async (b) => { const id = createAgent(b); return jobStart('Neuer Agent: ' + id, async (say) => { if (oc) await ocRestart(say); broadcast({ type: 'catalog-changed' }); }); },
   'GET /api/plugins/search': async (q) => pluginSearch(q.q),
@@ -1296,7 +1391,7 @@ const routes = {
     const what = b.what || 'addons';
     const title = { all: 'Alles aktualisieren', strata: 'Strata aktualisieren', opencode: 'OpenCode aktualisieren' }[what] || 'Agenten & Plugins aktualisieren';
     return jobStart(title, async (say) => {
-      await updateAgents(say); await updatePlugins(say);
+      await updateAgents(say); await updatePlugins(say); await updateSkills(say);
       if (what === 'opencode' || what === 'all') await updateOpencode(say);
       if (what === 'strata' || what === 'all') await updateStrata(say);
       await ocRestart(say); broadcast({ type: 'catalog-changed' });

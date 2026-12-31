@@ -296,9 +296,9 @@ async function loadCatalog() {
 function catalogItem(i) {
   return `
     <div class="item ${i.installed && i.enabled ? 'on' : ''}">
-      <div class="row"><b>${esc(i.name)}</b><span class="kind">${i.type === 'mcp' ? '🧩 Plugin' : '🤖 Agent'} · ${esc(i.category || '')}</span>
+      <div class="row"><b>${esc(i.name)}</b><span class="kind">${i.type === 'mcp' ? '🧩 Plugin' : i.type === 'skill' ? '📚 Skills' : '🤖 Agent'} · ${esc(i.category || '')}</span>
         ${i.installed ? `<label class="switch" title="ein/aus" style="margin-left:auto"><input type="checkbox" data-en="${esc(i.id)}" data-type="${i.type}" ${i.enabled ? 'checked' : ''}><span></span></label>` : ''}</div>
-      <p>${esc(i.description)}</p>${i.note ? `<div class="note">ℹ ${esc(i.note)}</div>` : ''}
+      <p>${esc(i.description)}</p>${i.skills && i.skills.length ? `<small class="muted mono">${i.skills.map(esc).join(' · ')}</small>` : ''}${i.note ? `<div class="note">ℹ ${esc(i.note)}</div>` : ''}
       <div class="actions">${i.installed
         ? `<button class="btn small ghost" data-rm="${esc(i.id)}" data-type="${i.type}">Entfernen</button>`
         : `<button class="btn small primary" data-add="${esc(i.id)}" data-type="${i.type}">＋ Installieren</button>`}</div>
@@ -309,7 +309,7 @@ function renderCatalog() {
   const items = catalogCache.filter((i) => (f === 'all' || (f === 'installed' ? i.installed : i.type === f)) &&
     (!q || (i.name + ' ' + i.description + ' ' + (i.category || '') + ' ' + i.id).toLowerCase().includes(q)));
   $('#catalogList').innerHTML = items.map(catalogItem).join('') || '<div class="empty">Nichts in dieser Ansicht.</div>';
-  const pop = catalogCache.filter((i) => i.popular).sort((a, b) => (a.installed - b.installed) || (a.type === 'mcp' ? -1 : 1) - (b.type === 'mcp' ? -1 : 1));
+  const pop = catalogCache.filter((i) => i.popular).sort((a, b) => (a.installed - b.installed) || ({ mcp: 0, skill: 1, agent: 2 }[a.type] - { mcp: 0, skill: 1, agent: 2 }[b.type]));
   $('#popularList').innerHTML = pop.map(catalogItem).join('');
   bindCatalog('#catalogList'); bindCatalog('#popularList');
 }
@@ -328,6 +328,10 @@ async function catalogAction(url, body, el) {
 }
 $$('#catFilter button').forEach((b) => b.onclick = () => { state.catFilter = b.dataset.f; $$('#catFilter button').forEach((x) => x.classList.toggle('on', x === b)); renderCatalog(); });
 $('#catQ').oninput = renderCatalog;
+$('#btnSkillGh').onclick = async () => {
+  const repo = $('#skillRepo').value.trim(); if (!repo) return toast('Bitte ein GitHub-Projekt eintragen', true);
+  try { await api('/api/skills/github', { repo }); toast('Skills werden geladen …'); $('#skillRepo').value = ''; } catch (e) { toast(e.message, true); }
+};
 
 // ------------------------------------------------------------------ Plugin-Suche (offizielles MCP-Verzeichnis)
 const PLUG_SUGGEST = ['github', 'git', 'docker', 'postgres', 'sqlite', 'figma', 'blender', 'unity', 'notion', 'obsidian', 'discord', 'stripe'];

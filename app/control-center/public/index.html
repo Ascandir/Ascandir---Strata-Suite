@@ -117,7 +117,7 @@
       <p class="muted" style="margin-top:-4px">Die Plugins und Agenten, die Coding-Agenten am häufigsten nutzen – schon für deine Suite vorbereitet, ein Klick genügt.</p>
       <div class="cat-grid" id="popularList"></div>
       <div class="cat-filter" id="catFilter" style="margin-top:16px">
-        <button class="on" data-f="all">Alle</button><button data-f="installed">Installiert</button><button data-f="agent">Agenten</button><button data-f="mcp">Plugins</button>
+        <button class="on" data-f="all">Alle</button><button data-f="installed">Installiert</button><button data-f="agent">Agenten</button><button data-f="mcp">Plugins</button><button data-f="skill">Skills</button>
         <input class="search" id="catQ" placeholder="Katalog durchsuchen …" style="margin-left:auto;max-width:260px">
       </div>
       <div class="warn-note">Tipp: Lokale Modelle arbeiten besser mit wenigen Werkzeugen. Schalte nur ein, was du gerade brauchst.</div>
@@ -140,6 +140,13 @@
           <label>Adresse (https://…) oder Befehl<input id="mcpTarget" placeholder="https://example.com/mcp   oder   npx -y paket-name"></label>
           <p class="muted">Viele Plugins findest du auf <b>mcpservers.org</b> oder <b>smithery.ai</b>. Füge nur Plugins aus Quellen hinzu, denen du vertraust – sie laufen mit deinen Rechten.</p>
           <button class="btn primary" id="btnAddMcp">Plugin hinzufügen</button>
+        </div>
+        <div class="card">
+          <h3>📚 Skills von GitHub installieren</h3>
+          <p class="muted">Skills sind Anleitungs-Ordner mit einer <code>SKILL.md</code> – dasselbe Format wie bei Claude. Der Agent lädt einen Skill nur, wenn er zur Aufgabe passt. Gib ein GitHub-Projekt an; alle Skills darin werden installiert.</p>
+          <label>GitHub-Projekt<input id="skillRepo" placeholder="z. B. DietrichGebert/ponytail  oder  https://github.com/owner/repo/tree/main/skills"></label>
+          <p class="muted">Skills sind reiner Text, können den Agenten aber zu Befehlen anleiten – nimm nur Quellen, denen du vertraust. Viele findest du auf <b>skills.sh</b>.</p>
+          <button class="btn primary" id="btnSkillGh">Skills installieren</button>
         </div>
       </div>
     </section>

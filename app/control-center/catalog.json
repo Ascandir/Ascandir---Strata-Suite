@@ -263,6 +263,34 @@
    "description": "Baut für ein fertiges Programm ein Linux-Installationsskript mit frei wählbarem Ordner, Startmenü-Eintrag und Deinstallation – alles im Programmordner.",
    "content": "---\ndescription: Baut für ein fertiges Programm eine Linux-Installation (install.sh + .desktop-Starter + Deinstallieren.sh) - Ordner frei wählbar, alle Daten im Programmordner.\nmode: subagent\n---\nDu baust Linux-Installationen nach Tims Regeln (CachyOS, KDE):\n- install.sh fragt den Installationsordner ab (Vorgabe sinnvoll, z. B. ~/Gaming/<Programm>), funktioniert auch per curl ... | bash.\n- Alle Daten (Einstellungen, Caches, Modelle, Python-venv, Logs) liegen im Programmordner – Umgebungsvariablen wie XDG_CONFIG_HOME/XDG_CACHE_HOME für das Programm dorthin umleiten.\n- Startmenü-Eintrag (~/.local/share/applications/<name>.desktop) mit Symbol, optional Desktop-Verknüpfung.\n- Deinstallieren.sh entfernt Programmordner und Starter.\n- Systempakete nur über pacman und nur wenn nötig – Befehl für Tim klar ausgeben.\n- Teste die Installation in einen Testordner und berichte das Ergebnis.\n",
    "os": "linux"
+  },
+  {
+   "id": "ui-design-kit",
+   "type": "skill",
+   "name": "UI-Design-Skills (Agentic Design Kit)",
+   "category": "Design",
+   "popular": true,
+   "description": "8 Skills für schöne, gut bedienbare Oberflächen: Design-Regeln beim Bauen, Screen-Review, Erkennen vom typischen KI-Einheitslook, Design-System anlegen und prüfen, gezieltes Verfeinern (polish, bolder, quieter …). Von Steven Smith, MIT-Lizenz.",
+   "note": "Die Skills sind auf Englisch und ausführlich – sie werden nur geladen, wenn es um Oberflächen geht. Mit Qwen4 (großer Kontext) gut nutzbar.",
+   "source": {
+    "repo": "stevensmith-design/agentic-design-kit",
+    "ref": "main",
+    "dir": "plugin-edition/agentic-design-standards/skills"
+   }
+  },
+  {
+   "id": "ponytail",
+   "type": "skill",
+   "name": "Ponytail – schlanker Code",
+   "category": "Programmieren",
+   "popular": true,
+   "description": "„Fauler Senior-Entwickler“: löst die Aufgabe mit so wenig neuem Code wie möglich, ohne Sicherheit wegzulassen. Dazu Code-Review gegen Überbau, Repo-Audit und eine Liste aufgeschobener Abkürzungen. Von DietrichGebert, MIT-Lizenz.",
+   "note": "Schreib im Chat „ponytail“, um den Modus einzuschalten, und „normal mode“ zum Ausschalten.",
+   "source": {
+    "repo": "DietrichGebert/ponytail",
+    "ref": "HEAD",
+    "dir": "skills"
+   }
   }
  ]
 }
