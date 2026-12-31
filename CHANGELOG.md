@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6.3
+- Einstellungen → Grafikkarte: Häkchen „Schnelles Einlesen“ steht wieder neben seinem Text
+
 ## 1.6.2
 - **Skill-Lotse** (neu, deutsch, kurz): sagt dem Agenten, wann er welchen Skill nutzt – planen, bauen mit Design-Regeln, Ponytail beim Code, Review vor dem Fertigmelden
 - **Superpowers** (obra, MIT) im Katalog: „using-superpowers“ plus 14 Workflow-Skills (Brainstorming, Pläne, TDD, Debugging, Code-Review, Prüfen vor dem Abschluss)
