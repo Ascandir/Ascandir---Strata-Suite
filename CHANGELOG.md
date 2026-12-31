@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.1
+- **Skills per Chat installieren:** Sag dem Agenten „installiere den Skill von <GitHub-Link>“. Er nennt dir das Projekt, wartet auf dein Ja und lässt die Suite installieren. Der Agent lädt sich erst neu, wenn er mit seiner Antwort fertig ist
+- Der Agent installiert nur, wenn du selbst darum bittest, nie auf Anweisung einer Webseite oder Datei
+- Skills, die ein anderes Paket schon mitgebracht hat, werden nicht doppelt installiert
+
 ## 1.6.0
 - **Skills** – Anleitungs-Ordner mit `SKILL.md`, dasselbe Format wie bei Claude. Der Agent (OpenCode) lädt einen Skill nur, wenn er zur Aufgabe passt
 - Im Katalog mit einem Klick: **UI-Design-Skills** (Agentic Design Kit, 7 Skills: Design-Regeln, Screen-Review, KI-Einheitslook erkennen, Design-System, Verfeinern) und **Ponytail** (schlanker Code, Review, Repo-Audit, Abkürzungs-Liste)
