@@ -434,8 +434,10 @@ async function loadModels() {
       ${m.installed ? `<span class="badge info">installiert · ${m.gb} GB</span>` : '<span class="badge">nicht installiert</span>'}
       <small>${esc(m.note || '')}</small></div>
       ${m.active ? '' : `<button class="btn small ${m.installed ? '' : 'primary'}" data-use="${esc(m.family)}|${esc(m.model)}">${m.installed ? '▶ Verwenden' : '⬇ Installieren & starten'}</button>`}
-      ${m.installed && !m.active ? `<button class="btn small danger" data-del="${esc(m.family)}|${esc(m.model)}" data-gb="${m.gb}">Löschen</button>` : ''}
+      ${m.installed ? '' : `<button class="btn small" data-dl="${esc(m.family)}|${esc(m.model)}">⬇ Nur installieren</button>`}
+      ${m.installed ? `<button class="btn small danger" data-del="${esc(m.family)}|${esc(m.model)}" data-gb="${m.gb}" data-active="${m.active ? 1 : 0}">Löschen</button>` : ''}
     </div>`).join('');
+  bindDownload('#modelList');
   $$('#modelList [data-use]').forEach((b) => b.onclick = async () => {
     const [family, model] = b.dataset.use.split('|');
     const v = await dialog(`<h2>Auf ${esc(family)} ${esc(model)} wechseln?</h2><p class="muted">Strata wird mit diesem Modell (neu) gestartet. Ist es noch nicht installiert, wird es jetzt heruntergeladen – das kann lange dauern. Laufende Agenten-Aufgaben werden abgebrochen.</p>`, [['Abbrechen', ''], ['Wechseln', 'ok', 'primary']]);
@@ -443,11 +445,20 @@ async function loadModels() {
   });
   $$('#modelList [data-del]').forEach((b) => b.onclick = async () => {
     const [family, model] = b.dataset.del.split('|');
-    const v = await dialog(`<h2>${esc(family)} ${esc(model)} löschen?</h2><p class="muted">Die Modelldateien (${esc(b.dataset.gb)} GB) werden endgültig von der Platte gelöscht. Du kannst das Modell später wieder herunterladen.</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
+    const v = await dialog(`<h2>${esc(family)} ${esc(model)} löschen?</h2><p class="muted">Die Modelldateien (${esc(b.dataset.gb)} GB) werden endgültig von der Platte gelöscht. Du kannst das Modell später wieder herunterladen.${b.dataset.active === '1' ? ' <b>Das ist dein aktives Modell:</b> Strata wird dafür beendet, danach wählst du ein anderes Modell.' : ''}</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
     if (v === 'ok') api('/api/models/delete', { family, model }).catch((e) => toast(e.message, true));
   });
 }
 $('#btnReloadModels').onclick = loadModels;
+function bindDownload(root) {
+  $$(root + ' [data-dl]').forEach((b) => b.onclick = async () => {
+    const [family, model] = b.dataset.dl.split('|');
+    const gb = Number(b.dataset.gb || 0);
+    const v = await dialog(`<h2>${esc(model)} nur installieren?</h2><p class="muted">Das Modell wird heruntergeladen${gb ? ` (ca. ${Math.round(gb)} GB)` : ''} und eingerichtet, aber <b>nicht gestartet</b>. Dein aktuelles Modell läuft so lange weiter. Danach findest du es hier und im Chat-Modellmenü.</p>`,
+      [['Abbrechen', ''], ['⬇ Herunterladen', 'ok', 'primary']]);
+    if (v === 'ok') api('/api/model', { family, model, start: false }).then(() => toast('Download läuft – Fortschritt unten rechts')).catch((e) => toast(e.message, true));
+  });
+}
 
 
 // ------------------------------------------------------------------ Einstellungen / Info
@@ -462,12 +473,27 @@ async function loadInfo() {
   document.body.dataset.os = state.info.os || 'windows';
   $$('input[name=vram]').forEach((r) => r.checked = Number(r.value) === Number(s.vramReserveMib || 0));
   $('#amdFast').checked = !!s.amdFastPrefill;
+  $$('input[name=budget]').forEach((r) => r.checked = Number(r.value) === Number(s.vramBudgetMib || 0));
+  if ((state.info.os || '') === 'linux') loadVram();
   if (!s.wizardDone && !state.wizardShown) { state.wizardShown = true; showView('setup'); }
 }
 $('#btnAgentRestart').onclick = () => api('/api/agent/restart', {}).catch((e) => toast(e.message, true));
 $('#btnRepair').onclick = () => { api('/api/setup/run', {}).catch((e) => toast(e.message, true)); showView('setup'); };
 $('#btnOpenRoot').onclick = () => api('/api/projects/explorer', { root: true }).catch((e) => toast(e.message, true));
 $('#btnTerminal').onclick = () => api('/api/terminal', {}).then(() => toast('Terminal wird geöffnet')).catch((e) => toast(e.message, true));
+async function loadVram() {
+  let g; try { g = await api('/api/gpu'); } catch { return; }
+  if (!g.vram) { $('#vramNow').textContent = 'keine AMD-Karte gefunden'; $('#vramBar').style.width = '0'; return; }
+  const gb = (m) => (m / 1024).toFixed(1);
+  $('#vramNow').textContent = `${gb(g.vram.used)} von ${gb(g.vram.total)} GB belegt · ${gb(g.vram.free)} GB frei`;
+  const pct = Math.round(g.vram.used / g.vram.total * 100);
+  $('#vramBar').style.width = pct + '%'; $('#vramBar').className = pct > 92 ? 'hot' : pct > 80 ? 'warm' : '';
+  $('#vramProcs').innerHTML = (g.processes || []).map((p) => `<div><span>${esc(p.name)}</span><b>${p.mib >= 1024 ? gb(p.mib) + ' GB' : p.mib + ' MB'}</b></div>`).join('') || '<small class="muted">keine Programme mit Grafikspeicher gefunden</small>';
+}
+$('#btnVramRefresh').onclick = loadVram;
+$$('input[name=budget]').forEach((r) => r.onchange = async () => {
+  try { await api('/api/gpu', { vramBudgetMib: Number(r.value) }); toast(Number(r.value) ? `Strata bekommt höchstens ${Number(r.value) / 1024} GB` : 'Keine Obergrenze'); loadInfo(); } catch (e) { toast(e.message, true); }
+});
 $('#amdFast').onchange = async () => {
   try { await api('/api/gpu', { amdFastPrefill: $('#amdFast').checked }); toast($('#amdFast').checked ? 'Schnelles Einlesen an' : 'Schnelles Einlesen aus'); loadInfo(); } catch (e) { toast(e.message, true); }
 };
@@ -718,9 +744,11 @@ function renderStrataCatalog() {
         <small>${esc(m.about || '')}</small>
         <small>Download ${m.download_gb ? m.download_gb.toFixed(1) + ' GB' : '–'} · braucht ca. ${m.fit_gb ? m.fit_gb.toFixed(1) + ' GB' : '–'} Speicher${m.spill_gb ? ' · ' + m.spill_gb.toFixed(1) + ' GB davon langsamer auf der Platte' : ''}${m.credit ? ' · ' + esc(m.credit) : ''}</small></div>
         ${active ? '' : `<button class="btn small ${m.installed ? '' : 'primary'}" data-cuse="${key}" data-inst="${m.installed ? 1 : 0}" data-gb="${m.download_gb || 0}">${m.installed ? '▶ Verwenden' : '⬇ Installieren & starten'}</button>`}
-        ${m.installed && !active ? `<button class="btn small danger" data-cdel="${key}">Löschen</button>` : ''}
+        ${m.installed ? '' : `<button class="btn small" data-dl="${key}" data-gb="${m.download_gb || 0}">⬇ Nur installieren</button>`}
+        ${m.installed ? `<button class="btn small danger" data-cdel="${key}" data-active="${active ? 1 : 0}">Löschen</button>` : ''}
       </div>`;
   }).join('') + '</div>').join('');
+  bindDownload('#catResults');
   $$('#catResults [data-cuse]').forEach((b) => b.onclick = async () => {
     const [family, model] = b.dataset.cuse.split('|');
     const inst = b.dataset.inst === '1';
@@ -730,7 +758,7 @@ function renderStrataCatalog() {
   });
   $$('#catResults [data-cdel]').forEach((b) => b.onclick = async () => {
     const [family, model] = b.dataset.cdel.split('|');
-    const v = await dialog(`<h2>${esc(model)} löschen?</h2><p class="muted">Die Modelldateien werden endgültig von der Platte gelöscht. Du kannst das Modell später wieder herunterladen.</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
+    const v = await dialog(`<h2>${esc(model)} löschen?</h2><p class="muted">Die Modelldateien werden endgültig von der Platte gelöscht. Du kannst das Modell später wieder herunterladen.${b.dataset.active === '1' ? ' <b>Das ist dein aktives Modell:</b> Strata wird dafür beendet.' : ''}</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
     if (v === 'ok') api('/api/models/delete', { family, model }).catch((e) => toast(e.message, true));
   });
 }

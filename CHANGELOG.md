@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+- **Linux: Schutz vor Einfrieren.** Strata belegte beim Start allen freien Grafikspeicher minus Reserve. Brauchten Desktop, Browser oder Spiele danach mehr, fror der PC ein. Neu: **Obergrenze für Strata** (Einstellungen → Grafikkarte, Linux-Standard 10 GB) und die Reserve steigt auf 3 GB (Empfehlung von Strata für Karten, die den Desktop zeichnen)
+- **Grafikspeicher live:** belegt/frei und welche Programme wie viel Grafikspeicher nutzen
+- **Modelle nur installieren**, ohne sie zu starten (das aktuelle Modell läuft weiter)
+- **Löschen geht jetzt bei jedem installierten Modell**, auch beim aktiven (Strata wird dafür beendet)
+
 ## 1.6.3
 - Einstellungen → Grafikkarte: Häkchen „Schnelles Einlesen“ steht wieder neben seinem Text
 

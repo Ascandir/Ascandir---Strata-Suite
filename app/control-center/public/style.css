@@ -252,3 +252,11 @@ dialog label small.muted { display: block; font-weight: 400; margin: 2px 0; }
 .toggle-row { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; line-height: 1.4; }
 .toggle-row input { margin-top: 3px; }
 .toggle-row input[type=checkbox] { display: inline-block; width: 16px; height: 16px; flex: 0 0 16px; margin: 3px 0 0; padding: 0; }
+
+.vram-head { display: flex; align-items: center; gap: 8px; }
+.vram-head .btn { margin-left: auto; }
+.vram-bar { height: 8px; border-radius: 4px; background: var(--bg); border: 1px solid var(--line); margin: 6px 0; overflow: hidden; }
+.vram-bar span { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.vram-bar span.warm { background: #e0a030; } .vram-bar span.hot { background: #e05050; }
+.vram-procs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; font-size: 12px; }
+.vram-procs div { display: flex; justify-content: space-between; border-bottom: 1px dashed var(--line); padding: 2px 0; }

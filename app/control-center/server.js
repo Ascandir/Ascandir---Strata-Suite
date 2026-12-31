@@ -54,8 +54,12 @@ P.agentsOff = path.join(P.ocConfig, 'agents-aus');
 // ------------------------------------------------------------------ Einstellungen
 const DEFAULTS = { port: 4100, opencodePort: 4096, strataPort: 8080, access: 'lan', family: null, model: null, setupDone: false, wizardDone: false,
   // Linux: die Grafikkarte zeichnet auch den Desktop - etwas Grafikspeicher frei lassen, sonst ruckelt/haengt der Desktop
-  vramReserveMib: IS_WIN ? 0 : 2048 };
+  vramReserveMib: IS_WIN ? 0 : 3072,
+  // Linux: feste Obergrenze fuer Strata in MiB (0 = aus). Strata nimmt sonst allen beim Start freien Grafikspeicher minus Reserve
+  vramBudgetMib: IS_WIN ? 0 : 10240 };
 let settings = (() => { let s = {}; try { s = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch { } return Object.assign({}, DEFAULTS, s); })();
+// alte Linux-Voreinstellung (2 GB) war zu knapp - Strata selbst empfiehlt 3 GB, wenn die Karte auch den Desktop zeichnet
+if (!IS_WIN && settings.vramReserveMib === 2048 && !settings.vramUserSet) settings.vramReserveMib = 3072;
 function saveSettings() { fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); }
 
 function log(...a) {
@@ -453,7 +457,13 @@ async function strataStart(say) {
   say(`Starte Strata mit ${settings.family} ${settings.model} fuers ${settings.access === 'lan' ? 'Heimnetz' : 'eigene PC'} ...`);
   say('(Beim ersten Mal werden Engine und Modell heruntergeladen - das kann lange dauern. Beim normalen Start 1-3 Minuten.)');
   const args = ['launch', '--family', settings.family, '--model', settings.model, '--access', settings.access || 'lan', '--data-dir', P.models, '--yes', '--no-tui'];
-  if (settings.vramReserveMib > 0) { args.push('--vram-reserve-mib', String(settings.vramReserveMib)); say(`(${settings.vramReserveMib} MB Grafikspeicher bleiben fuer den Desktop frei.)`); }
+  let reserve = settings.vramReserveMib || 0;
+  if (!IS_WIN && settings.vramBudgetMib > 0) {
+    // Obergrenze: alles, was beim Start ueber dem Budget frei ist, bleibt zusaetzlich frei
+    const v = linuxVram();
+    if (v) { reserve = Math.max(reserve, v.free - settings.vramBudgetMib); say(`(Grafikkarte: ${v.used} von ${v.total} MB belegt - Strata bekommt hoechstens ${settings.vramBudgetMib} MB.)`); }
+  }
+  if (reserve > 0) { args.push('--vram-reserve-mib', String(reserve)); say(`(${reserve} MB Grafikspeicher bleiben fuer Desktop und andere Programme frei.)`); }
   // RX 9000 (RDNA4): laut Strata-Community-Messungen liest die Engine lange Texte damit etwa doppelt so schnell ein
   const env = settings.amdFastPrefill ? Object.assign({}, ENV, { STRATA_ATTN_LANECELL: '0' }) : ENV;
   if (settings.amdFastPrefill) say('(Schnelles Einlesen fuer RX 9000 ist an.)');
@@ -549,6 +559,41 @@ function strataFetch(p) {
     });
     req.on('error', () => resolve(null)); req.on('timeout', () => { req.destroy(); resolve(null); });
   });
+}
+// Grafikspeicher der (groessten) AMD-Karte unter Linux, direkt vom Treiber (amdgpu sysfs)
+function linuxVram() {
+  let best = null;
+  try {
+    for (const c of fs.readdirSync('/sys/class/drm')) {
+      if (!/^card\d+$/.test(c)) continue;
+      const d = path.join('/sys/class/drm', c, 'device');
+      try {
+        const total = Math.round(parseInt(fs.readFileSync(path.join(d, 'mem_info_vram_total'), 'utf8'), 10) / 1048576);
+        const used = Math.round(parseInt(fs.readFileSync(path.join(d, 'mem_info_vram_used'), 'utf8'), 10) / 1048576);
+        if (total > 0 && (!best || total > best.total)) best = { card: c, total, used, free: total - used };
+      } catch { }
+    }
+  } catch { }
+  return best;
+}
+// welche Programme wie viel Grafikspeicher belegen (eigene Prozesse, aus /proc/*/fdinfo)
+function vramByProcess() {
+  const clients = new Map();
+  let pids = []; try { pids = fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p)); } catch { }
+  for (const pid of pids) {
+    let fds = []; try { fds = fs.readdirSync(`/proc/${pid}/fdinfo`); } catch { continue; }
+    for (const fd of fds) {
+      let t = ''; try { t = fs.readFileSync(`/proc/${pid}/fdinfo/${fd}`, 'utf8'); } catch { continue; }
+      const id = /drm-client-id:\s*(\d+)/.exec(t), v = /drm-memory-vram:\s*(\d+)\s*KiB/.exec(t);
+      if (id && v) clients.set(id[1], { pid, kib: parseInt(v[1], 10) });
+    }
+  }
+  const by = {};
+  for (const { pid, kib } of clients.values()) {
+    let name = pid; try { name = fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim(); } catch { }
+    by[name] = (by[name] || 0) + kib;
+  }
+  return Object.entries(by).map(([name, kib]) => ({ name, mib: Math.round(kib / 1024) })).filter((x) => x.mib >= 16).sort((a, b) => b.mib - a.mib).slice(0, 15);
 }
 function linuxFirewall() { if (which('ufw')) return 'ufw'; if (which('firewall-cmd')) return 'firewalld'; return null; }
 function lanAddresses() {
@@ -991,13 +1036,28 @@ async function modelStatus(m) {
   return Object.assign({}, m, { installed: !!(j && j.found && j.weights_bytes > 0), gb: j && j.weights_bytes ? Math.round(j.weights_bytes / 1e8) / 10 : 0, folder: j && j.folder || null, active: m.family === settings.family && m.model === settings.model });
 }
 async function deleteModel(m, say) {
-  if (m.family === settings.family && m.model === settings.model) throw new Error('Das aktive Modell kann nicht geloescht werden. Wechsle zuerst auf ein anderes.');
+  const active = m.family === settings.family && m.model === settings.model;
   const st = await modelStatus(m);
   if (!st.folder || !st.installed) throw new Error('Modell ist nicht installiert.');
   const folder = path.resolve(st.folder), base = path.resolve(P.models);
   if (!folder.toLowerCase().startsWith(base.toLowerCase() + path.sep)) throw new Error('Modellordner liegt nicht im Modellordner - aus Sicherheitsgruenden nicht geloescht: ' + folder);
+  if (active) {   // das aktive Modell: Strata erst beenden, danach ist kein Modell mehr gewaehlt
+    say('Das ist das aktive Modell - Strata wird beendet.');
+    await strataStop(say);
+    settings.family = null; settings.model = null; saveSettings(); broadcast({ type: 'info-changed' });
+  }
   say(`Loesche ${folder} (${st.gb} GB) ...`); fs.rmSync(folder, { recursive: true, force: true });
   catalogCache = null;
+}
+// nur herunterladen und einrichten, nicht starten (Strata-Installer mit --no-start)
+async function downloadModel(m, say) {
+  say(`Lade ${m.label} herunter (ohne Starten) ...`);
+  const r = await strata(['install', '--yes', '--no-start', '--family', m.family, '--model', m.model, '--data-dir', P.models], { onLine: say, timeout: 6 * 3600e3 });
+  if (r.code !== 0) throw new Error('Download fehlgeschlagen - siehe Meldungen oben.');
+  catalogCache = null;
+  await refreshChatModels(); if (applyOcConfig() && oc) await ocRestart(say);
+  say('Fertig - das Modell ist installiert. Starten kannst du es im Tab Modelle oder im Chat-Modellmenü.');
+  broadcast({ type: 'models-changed' });
 }
 async function useModel(family, model, say) {
   catalogCache = null;
@@ -1421,6 +1481,7 @@ const routes = {
       saveSettings();
       m = modelList().find((x) => x.family === c.family && x.model === c.model);
     }
+    if (b.start === false) return jobStart('Modell herunterladen: ' + m.label, (say) => downloadModel(m, say));
     if (runningJob('Modell') || runningJob('Strata')) throw new Error('Strata wird gerade gestartet/beendet – bitte kurz warten.');
     return jobStart('Modell: ' + m.label, (say) => useModel(m.family, m.model, say));
   },
@@ -1452,9 +1513,13 @@ const routes = {
   },
   'GET /api/update/check': async (q) => { try { return await checkUpdate(q.force === '1'); } catch (e) { return { current: VERSION, available: false, error: 'Update-Pruefung fehlgeschlagen: ' + e.message }; } },
   'POST /api/update/self': async () => { if (!IS_WIN && !IS_LINUX) throw new Error('Nur unter Windows und Linux'); return jobStart('Strata Suite aktualisieren', selfUpdate); },
+  'GET /api/gpu': async () => ({ os: OS_NAME, vram: IS_LINUX ? linuxVram() : null, processes: IS_LINUX ? vramByProcess() : [], reserve: settings.vramReserveMib, budget: settings.vramBudgetMib }),
   'POST /api/gpu': async (b) => {
     const v = b.vramReserveMib == null ? (settings.vramReserveMib || 0) : Math.max(0, Math.min(16384, parseInt(b.vramReserveMib, 10) || 0));
-    settings.vramReserveMib = v; if (typeof b.amdFastPrefill === 'boolean') settings.amdFastPrefill = b.amdFastPrefill; saveSettings();
+    if (b.vramReserveMib != null) settings.vramUserSet = true;
+    settings.vramReserveMib = v; if (typeof b.amdFastPrefill === 'boolean') settings.amdFastPrefill = b.amdFastPrefill;
+    if (b.vramBudgetMib != null) settings.vramBudgetMib = Math.max(0, Math.min(65536, parseInt(b.vramBudgetMib, 10) || 0));
+    saveSettings();
     return strataState.up ? jobStart('Strata starten (Grafikspeicher)', async (say) => { await strataStop(say); await strataStart(say); }) : { ok: true };
   },
   'POST /api/shutdown': async () => {

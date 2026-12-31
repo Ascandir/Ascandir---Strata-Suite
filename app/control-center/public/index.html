@@ -221,6 +221,16 @@
             <label><input type="radio" name="vram" value="0"> keine</label><label><input type="radio" name="vram" value="1024"> 1 GB</label>
             <label><input type="radio" name="vram" value="2048"> 2 GB</label><label><input type="radio" name="vram" value="3072"> 3 GB</label><label><input type="radio" name="vram" value="4096"> 4 GB</label>
           </div>
+          <div class="os-linux" style="margin-top:12px">
+            <div class="vram-head"><b>Grafikspeicher jetzt</b> <span id="vramNow" class="muted">…</span> <button class="btn small ghost" id="btnVramRefresh">↻</button></div>
+            <div class="vram-bar"><span id="vramBar"></span></div>
+            <div id="vramProcs" class="vram-procs"></div>
+            <p class="muted" style="margin:10px 0 4px"><b>Obergrenze für Strata</b> – so viel darf Strata höchstens belegen, egal wie viel beim Start frei ist. Der Rest bleibt für Desktop, Browser, Discord und Spiele. Weniger = etwas langsamer, aber dein PC friert nicht ein.</p>
+            <div class="radio-row" id="budgetRow">
+              <label><input type="radio" name="budget" value="0"> keine</label><label><input type="radio" name="budget" value="8192"> 8 GB</label>
+              <label><input type="radio" name="budget" value="10240"> 10 GB</label><label><input type="radio" name="budget" value="11264"> 11 GB</label><label><input type="radio" name="budget" value="12288"> 12 GB</label>
+            </div>
+          </div>
           <label class="toggle-row" style="margin-top:10px"><input type="checkbox" id="amdFast"> <span><b>Schnelles Einlesen für AMD RX 9000</b> – liest lange Texte (große Projekte, lange Chats) etwa doppelt so schnell ein. Laut Strata-Community auf der RX 9070 XT stabil, ist aber keine Strata-Voreinstellung. Gibt es Abstürze: wieder ausschalten.</span></label>
           <small class="muted">Wird beim nächsten Strata-Start übernommen (läuft Strata, startet es kurz neu).</small>
         </div>
