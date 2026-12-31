@@ -195,19 +195,61 @@ function renderProjects() {
 }
 $('#projectFilter').oninput = renderProjects;
 
+// ------------------------------------------------------------------ Einfache Chats
+async function loadChats() {
+  try { state.chats = await api('/api/chats'); } catch (e) { $('#chatList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  renderChats();
+}
+function renderChats() {
+  const list = state.chats || [];
+  $('#chatList').innerHTML = list.slice(0, 40).map((c) => `<div class="proj chat ${state.kind === 'chat' && state.current === c.name ? 'on' : ''}" data-name="${esc(c.name)}"><b>${esc(c.title)}</b><div class="meta"><small class="muted">${c.modified ? new Date(c.modified).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : ''}</small></div></div>`).join('')
+    || '<div class="empty">Noch keine Chats.</div>';
+  $$('#chatList .proj').forEach((el) => el.onclick = () => openProject(el.dataset.name, { kind: 'chat' }));
+}
+async function newChatClick() {
+  try { const r = await api('/api/chats/new', {}); await loadChats(); openProject(r.name, { kind: 'chat' }); } catch (e) { toast(e.message, true); }
+}
+$('#btnNewChat').onclick = newChatClick; $('#btnNewChat2').onclick = newChatClick;
+const chatTitle = (name) => ((state.chats || []).find((c) => c.name === name) || {}).title || 'Neuer Chat';
+$('#btnChatRename').onclick = async () => {
+  const v = await dialog(`<h2>Chat umbenennen</h2><label>Name<input id="crName" value="${esc(chatTitle(state.current))}"></label>`, [['Abbrechen', ''], ['Speichern', 'ok', 'primary']]);
+  if (v !== 'ok') return;
+  await api('/api/chats/rename', { name: state.current, title: $('#crName').value }).catch((e) => toast(e.message, true));
+  await loadChats(); $('#chatProject').textContent = '💬 ' + chatTitle(state.current);
+};
+$('#btnChatDelete').onclick = async () => {
+  const v = await dialog(`<h2>„${esc(chatTitle(state.current))}“ löschen?</h2><p class="muted">Der Chat und alle Dateien, die der Agent darin angelegt hat, werden endgültig gelöscht.</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
+  if (v !== 'ok') return;
+  try { await api('/api/chats/delete', { name: state.current }); resetChatView(); loadChats(); toast('Chat gelöscht'); } catch (e) { toast(e.message, true); }
+};
+$('#btnChatToProject').onclick = async () => {
+  const sug = chatTitle(state.current).replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 50);
+  const v = await dialog(`<h2>Chat als Projekt speichern</h2><label>Projektname<input id="cpName" value="${esc(sug)}"></label><p class="muted">Der Chat-Ordner wird zum Projekt (mit Git), alle Dateien kommen mit. Der bisherige Verlauf liegt danach im Projekt als <b>Chatverlauf.md</b> – der Agent kann ihn dort lesen und weitermachen.</p>`, [['Abbrechen', ''], ['Als Projekt speichern', 'ok', 'primary']]);
+  if (v !== 'ok') return;
+  const project = $('#cpName').value.trim(); if (!project) return;
+  try { const r = await api('/api/chats/to-project', { name: state.current, project }); await Promise.all([loadChats(), loadProjects()]); openProject(r.project); toast('Projekt angelegt – sag dem Agenten z. B. „lies Chatverlauf.md und mach weiter“'); } catch (e) { toast(e.message, true); }
+};
+function resetChatView() {
+  state.current = null; state.kind = null; $('#chatFrame').hidden = true; $('#chatFrame').src = 'about:blank'; $('#chatPlaceholder').hidden = false;
+  $('#chatProject').textContent = 'Kein Projekt gewählt'; ['#btnChatToProject', '#btnChatRename', '#btnChatDelete'].forEach((s) => $(s).hidden = true); $('#btnUpload').hidden = false;
+}
+
 async function openProject(name, opts = {}) {
   showView('chat');
-  state.current = name; renderProjects();
-  $('#chatProject').textContent = name;
+  const kind = opts.kind === 'chat' ? 'chat' : 'project';
+  state.current = name; state.kind = kind; renderProjects(); renderChats();
+  $('#chatProject').textContent = kind === 'chat' ? '💬 ' + chatTitle(name) : name;
   $('#chatInfo').textContent = 'öffne …';
   ['#sessionSelect', '#btnNewSession', '#btnUpload', '#btnExplorer', '#btnPopout'].forEach((s) => $(s).disabled = false);
+  $('#btnUpload').hidden = kind === 'chat'; ['#btnChatToProject', '#btnChatRename', '#btnChatDelete'].forEach((s) => $(s).hidden = kind !== 'chat');
   try {
-    const r = await api('/api/projects/open', { name, session: opts.session, fresh: !!opts.fresh });
+    const r = await api('/api/projects/open', { name, kind, session: opts.session, fresh: !!opts.fresh });
     state.chatUrl = r.url; state.session = r.session;
     const fr = $('#chatFrame'); fr.hidden = false; $('#chatPlaceholder').hidden = true;
     if (fr.src !== r.url) fr.src = r.url;
-    const p = state.projects.find((x) => x.name === name);
+    const p = kind === 'project' && state.projects.find((x) => x.name === name);
     $('#chatInfo').textContent = p && p.branch ? '⎇ ' + p.branch : '';
+    if (kind === 'chat') setTimeout(loadChats, 20000);                 // Titel kommt nach der ersten Antwort
     refreshSessions();
   } catch (e) {
     $('#chatInfo').textContent = '';
@@ -217,13 +259,13 @@ async function openProject(name, opts = {}) {
 }
 async function refreshSessions() {
   if (!state.current || !state.ocUp) return;
-  const list = await api('/api/projects/sessions', { name: state.current }).catch(() => []);
+  const list = await api('/api/projects/sessions', { name: state.current, kind: state.kind }).catch(() => []);
   state.sessions = list;
   $('#sessionSelect').innerHTML = list.map((s) => `<option value="${esc(s.id)}" ${s.id === state.session ? 'selected' : ''}>${s.busy ? '● ' : ''}${esc(s.title || s.id)}</option>`).join('');
 }
-$('#sessionSelect').onchange = (e) => openProject(state.current, { session: e.target.value });
-$('#btnNewSession').onclick = () => openProject(state.current, { fresh: true });
-$('#btnExplorer').onclick = () => api('/api/projects/explorer', { name: state.current }).catch((e) => toast(e.message, true));
+$('#sessionSelect').onchange = (e) => openProject(state.current, { session: e.target.value, kind: state.kind });
+$('#btnNewSession').onclick = () => state.kind === 'chat' ? newChatClick() : openProject(state.current, { fresh: true });
+$('#btnExplorer').onclick = () => api('/api/projects/explorer', { name: state.current, kind: state.kind }).catch((e) => toast(e.message, true));
 $('#btnPopout').onclick = () => state.chatUrl && window.open(state.chatUrl, '_blank');
 $('#btnUpload').onclick = () => uploadProject(state.current);
 setInterval(() => { if (state.view === 'chat') refreshSessions(); }, 5000);
@@ -541,7 +583,15 @@ async function loadVram() {
   $('#vramNow').textContent = `${gb(g.vram.used)} von ${gb(g.vram.total)} GB belegt · ${gb(g.vram.free)} GB frei`;
   const pct = Math.round(g.vram.used / g.vram.total * 100);
   $('#vramBar').style.width = pct + '%'; $('#vramBar').className = pct > 92 ? 'hot' : pct > 80 ? 'warm' : '';
-  $('#vramProcs').innerHTML = (g.processes || []).map((p) => `<div><span>${esc(p.name)}</span><b>${p.mib >= 1024 ? gb(p.mib) + ' GB' : p.mib + ' MB'}</b></div>`).join('') || '<small class="muted">keine Programme mit Grafikspeicher gefunden</small>';
+  const st = g.strata || 0, rest = Math.max(0, g.vram.used - st), lim = g.budget || 0;
+  const over = lim && st > lim + 512;
+  const sum = `<div class="vram-sum"><div><span>Strata</span><b class="${over ? 'bad' : ''}">${gb(st)} GB${lim ? ` <small class="muted">von höchstens ${gb(lim)} GB</small>` : ''}</b></div>`
+    + `<div><span>Desktop, Browser, Spiele …</span><b>${gb(rest)} GB</b></div><div><span>Frei</span><b>${gb(g.vram.free)} GB</b></div></div>`
+    + (over ? '<small class="bad">Strata liegt über der Grenze – beim nächsten Start von Strata regelt die Suite das automatisch nach.</small>' : '');
+  const others = (g.processes || []).filter((p) => !/^strata/i.test(p.name)).slice(0, 6);
+  const list = g.exact === false ? '<small class="muted">Dein Linux-Kernel liefert keine genauen Werte pro Programm – darum nur die Summe.</small>'
+    : others.length ? '<small class="muted">Größte andere Programme:</small><div class="vram-procs">' + others.map((p) => `<div><span>${esc(p.name)}</span><b>${p.mib >= 1024 ? gb(p.mib) + ' GB' : p.mib + ' MB'}</b></div>`).join('') + '</div>' : '';
+  $('#vramProcs').innerHTML = sum + list;
 }
 $('#btnVramRefresh').onclick = loadVram;
 $$('input[name=budget]').forEach((r) => r.onchange = async () => {
@@ -574,7 +624,7 @@ function onShutdownStep(step) {
 }
 
 // ------------------------------------------------------------------ Start
-loadInfo(); loadProjects(); connectLive();
+loadInfo(); loadProjects(); loadChats(); connectLive();
 api('/api/jobs').then((jobs) => jobs.filter((j) => j.state === 'running').forEach(renderJob)).catch(() => { });
 
 // ------------------------------------------------------------------ Einrichtungs-Assistent

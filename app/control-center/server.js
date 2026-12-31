@@ -25,6 +25,7 @@ const CATALOG_FILE = path.join(HERE, 'catalog.json');
 
 const P = {
   projects: path.join(ROOT, 'Projekte'),
+  chats: path.join(ROOT, 'Chats'),                                    // einfache Chats ohne Projekt (je Chat ein kleiner Ordner)
   tools: path.join(ROOT, 'tools'),
   node: path.join(ROOT, 'tools', 'node'),
   nodeBin: IS_WIN ? path.join(ROOT, 'tools', 'node') : path.join(ROOT, 'tools', 'node', 'bin'),
@@ -134,7 +135,7 @@ function buildEnv() {
   ENV.no_proxy = ENV.NO_PROXY;
   ENV.GH_PROMPT_DISABLED = '1';
 }
-for (const d of [P.projects, P.tools, P.temp, P.cache, P.ghCfg, path.dirname(P.gitCfg), P.ocConfig, P.models].concat(IS_WIN ? [P.appLocal, P.appRoaming] : []))
+for (const d of [P.projects, P.chats, P.tools, P.temp, P.cache, P.ghCfg, path.dirname(P.gitCfg), P.ocConfig, P.models].concat(IS_WIN ? [P.appLocal, P.appRoaming] : []))
   fs.mkdirSync(d, { recursive: true });
 refreshTools();
 
@@ -463,23 +464,47 @@ async function strataStart(say) {
   say(`Starte Strata mit ${settings.family} ${settings.model} fuers ${settings.access === 'lan' ? 'Heimnetz' : 'eigene PC'} ...`);
   say('(Beim ersten Mal werden Engine und Modell heruntergeladen - das kann lange dauern. Beim normalen Start 1-3 Minuten.)');
   const args = ['launch', '--family', settings.family, '--model', settings.model, '--access', settings.access || 'lan', '--data-dir', P.models, '--yes', '--no-tui'];
-  let reserve = settings.vramReserveMib || 0;
-  if (!IS_WIN && settings.vramBudgetMib > 0) {
-    // Obergrenze: alles, was beim Start ueber dem Budget frei ist, bleibt zusaetzlich frei
-    const v = linuxVram();
-    if (v) { reserve = Math.max(reserve, v.free - settings.vramBudgetMib); say(`(Grafikkarte: ${v.used} von ${v.total} MB belegt - Strata bekommt hoechstens ${settings.vramBudgetMib} MB.)`); }
-  }
-  if (reserve > 0) { args.push('--vram-reserve-mib', String(reserve)); say(`(${reserve} MB Grafikspeicher bleiben fuer Desktop und andere Programme frei.)`); }
+  const key = settings.family + '|' + settings.model;
+  const budgetOn = IS_LINUX && settings.vramBudgetMib > 0;
+  const reserveNow = () => {
+    let reserve = settings.vramReserveMib || 0;
+    if (budgetOn) {
+      // Obergrenze: alles, was beim Start ueber dem Budget frei ist, bleibt zusaetzlich frei. Strata nimmt sich aber mehr,
+      // als die Reserve verspricht (Arbeitsspeicher fuer Texte, Puffer) - das gemessene Zuviel dieses Modells wird mit abgezogen
+      const v = linuxVram(), corr = (settings.vramCorr || {})[key] || 0;
+      if (v) { reserve = Math.max(reserve, v.free - settings.vramBudgetMib + corr); say(`(Grafikkarte: ${v.used} von ${v.total} MB belegt - Strata bekommt hoechstens ${settings.vramBudgetMib} MB${corr ? `, nachgeregelt um ${corr} MB` : ''}.)`); }
+    }
+    return reserve;
+  };
+  const withReserve = (reserve) => reserve > 0 ? args.concat(['--vram-reserve-mib', String(reserve)]) : args;
+  let reserve = reserveNow();
+  if (reserve > 0) say(`(${reserve} MB Grafikspeicher bleiben fuer Desktop und andere Programme frei.)`);
   // RX 9000 (RDNA4): laut Strata-Community-Messungen liest die Engine lange Texte damit etwa doppelt so schnell ein
   const env = settings.amdFastPrefill ? Object.assign({}, ENV, { STRATA_ATTN_LANECELL: '0' }) : ENV;
   if (settings.amdFastPrefill) say('(Schnelles Einlesen fuer RX 9000 ist an.)');
-  let r = await strata(args, { onLine: say, env });
+  let r = await strata(withReserve(reserve), { onLine: say, env });
   if (r.code !== 0) {
     say('Strata haengt oder laeuft mit anderen Einstellungen - wird neu gestartet ...');
     await strata(['launch', '--stop'], { onLine: say });
-    r = await strata(args, { onLine: say, env });
+    reserve = reserveNow(); r = await strata(withReserve(reserve), { onLine: say, env });
   }
   if (r.code !== 0) throw new Error('Strata konnte nicht starten (Details oben).');
+  // nachmessen: haelt Strata die Obergrenze? Wenn nicht, einmal mit passender Reserve neu starten und das fuer dieses Modell merken
+  if (budgetOn) {
+    await new Promise((res) => setTimeout(res, 8000));
+    const use = strataVramMib();
+    say(`(Strata belegt ${(use / 1024).toFixed(1)} GB Grafikspeicher.)`);
+    if (use > settings.vramBudgetMib + 512) {
+      const over = use - settings.vramBudgetMib + 256;
+      settings.vramCorr = Object.assign({}, settings.vramCorr, { [key]: ((settings.vramCorr || {})[key] || 0) + over }); saveSettings();
+      say(`Das sind ${over} MB zu viel - Strata wird mit mehr Reserve neu gestartet, damit die Obergrenze passt ...`);
+      await strata(['launch', '--stop'], { onLine: say, timeout: 120000 });
+      reserve = reserveNow(); r = await strata(withReserve(reserve), { onLine: say, env });
+      if (r.code !== 0) throw new Error('Strata konnte mit der kleineren Grenze nicht starten - stell die Obergrenze in den Einstellungen etwas hoeher.');
+      await new Promise((res) => setTimeout(res, 8000));
+      say(`(Strata belegt jetzt ${(strataVramMib() / 1024).toFixed(1)} GB Grafikspeicher.)`);
+    }
+  }
   await readStrataKey();
   await connectOpencode(say);
   broadcast({ type: 'network-changed' });
@@ -583,23 +608,42 @@ function linuxVram() {
   return best;
 }
 // welche Programme wie viel Grafikspeicher belegen (eigene Prozesse, aus /proc/*/fdinfo)
-function vramByProcess() {
+// Grafikspeicher je Programm aus /proc/<pid>/fdinfo. Wichtig: "drm-memory-vram" zaehlt bei amdgpu alles, was ein Programm
+// im Grafikspeicher haben MOECHTE - auch ausgelagerte und mit anderen geteilte Puffer (Fenster, die der Desktop anzeigt).
+// Deshalb ergab die Summe mehr als die Karte hat. Neuere Kernel liefern "drm-resident-vram" (wirklich drin) und
+// "drm-shared-vram" (mit anderen geteilt) - daraus wird der eigene, echte Anteil.
+function vramClients() {
   const clients = new Map();
   let pids = []; try { pids = fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p)); } catch { }
+  const kib = (t, k) => { const m = new RegExp('^' + k + ':\\s*(\\d+)\\s*(KiB|MiB|GiB)?', 'm').exec(t); return m ? parseInt(m[1], 10) * (m[2] === 'MiB' ? 1024 : m[2] === 'GiB' ? 1048576 : 1) : null; };
   for (const pid of pids) {
     let fds = []; try { fds = fs.readdirSync(`/proc/${pid}/fdinfo`); } catch { continue; }
     for (const fd of fds) {
       let t = ''; try { t = fs.readFileSync(`/proc/${pid}/fdinfo/${fd}`, 'utf8'); } catch { continue; }
-      const id = /drm-client-id:\s*(\d+)/.exec(t), v = /drm-memory-vram:\s*(\d+)\s*KiB/.exec(t);
-      if (id && v) clients.set(id[1], { pid, kib: parseInt(v[1], 10) });
+      const id = /drm-client-id:\s*(\d+)/.exec(t); if (!id || !/drm-driver:\s*amdgpu/.test(t)) continue;
+      const res = kib(t, 'drm-resident-vram'), shared = kib(t, 'drm-shared-vram'), legacy = kib(t, 'drm-memory-vram');
+      const own = res != null ? Math.max(0, res - (shared || 0)) : legacy;
+      if (own != null) clients.set(id[1], { pid, kib: own, exact: res != null });
     }
   }
-  const by = {};
-  for (const { pid, kib } of clients.values()) {
+  return [...clients.values()];
+}
+function vramByProcess() {
+  const by = {}; let exact = true;
+  for (const { pid, kib, exact: e } of vramClients()) {
+    if (!e) exact = false;
     let name = pid; try { name = fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim(); } catch { }
     by[name] = (by[name] || 0) + kib;
   }
-  return Object.entries(by).map(([name, kib]) => ({ name, mib: Math.round(kib / 1024) })).filter((x) => x.mib >= 16).sort((a, b) => b.mib - a.mib).slice(0, 15);
+  const list = Object.entries(by).map(([name, kib]) => ({ name, mib: Math.round(kib / 1024) })).filter((x) => x.mib >= 32).sort((a, b) => b.mib - a.mib).slice(0, 8);
+  list.exact = exact;
+  return list;
+}
+// was Strata wirklich im Grafikspeicher hat (alle Strata-Prozesse zusammen, ohne geteilte Puffer)
+function strataVramMib() {
+  let k = 0;
+  for (const { pid, kib } of vramClients()) { let n = ''; try { n = fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim(); } catch { } if (/^strata/i.test(n)) k += kib; }
+  return Math.round(k / 1024);
 }
 function linuxFirewall() { if (which('ufw')) return 'ufw'; if (which('firewall-cmd')) return 'firewalld'; return null; }
 function lanAddresses() {
@@ -1271,6 +1315,86 @@ async function listProjects() {
   const list = await Promise.all(names.map(projectInfo));
   return list.sort((a, b) => (b.modified || 0) - (a.modified || 0));
 }
+// ------------------------------------------------------------------ Einfache Chats (ohne Projekt)
+// Jeder Chat bekommt einen eigenen kleinen Ordner unter "Chats" - so landen Dateien, die der Agent dort anlegt
+// (z. B. ein D&D-Charakterbogen), nicht durcheinander, und man kann einen Chat spaeter in ein Projekt umwandeln.
+const baseDir = (kind) => kind === 'chat' ? P.chats : P.projects;
+const chatMeta = (name) => readJson(path.join(P.chats, name, '.chat.json'), {});
+async function firstSession(dir) {
+  if (!ocReady) return null;
+  const list = await ocRequest('GET', '/session?directory=' + encodeURIComponent(dir));
+  return (Array.isArray(list.json) ? list.json : []).filter((x) => !x.parentID).sort((x, y) => ((y.time && y.time.updated) || 0) - ((x.time && x.time.updated) || 0))[0] || null;
+}
+const CHAT_RULES = `# Einfacher Chat (kein Projekt)
+Das hier ist ein normaler Chat mit Tim, kein Software-Projekt.
+- Unterhalte dich ganz normal auf Deutsch: Fragen beantworten, Ideen sammeln, Texte schreiben, D&D-Charaktere bauen (5e), Geschichten, Pläne.
+- Leg nur Dateien an, wenn Tim darum bittet oder es klar hilft (z. B. ein fertiger Charakterbogen als .md) – dann in diesem Chat-Ordner.
+- Keine Programmier-Routinen (Tests, Git, Projektstruktur), außer Tim will das ausdrücklich.
+`;
+async function listChats() {
+  fs.mkdirSync(P.chats, { recursive: true });
+  try { const f = path.join(P.chats, 'AGENTS.md'); if (!exists(f) || fs.readFileSync(f, 'utf8') !== eol(CHAT_RULES)) fs.writeFileSync(f, eol(CHAT_RULES)); } catch { }
+  const names = fs.readdirSync(P.chats, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name);
+  const list = await Promise.all(names.map(async (name) => {
+    const dir = path.join(P.chats, name); const meta = chatMeta(name);
+    let st = null; try { st = fs.statSync(dir); } catch { }
+    let title = meta.title || '';
+    if (!meta.fixedTitle) {                                        // OpenCode gibt Sitzungen nach der ersten Nachricht selbst einen Titel
+      const sx = await firstSession(dir).catch(() => null);
+      if (sx && sx.title && !/^Chat \d|^New session|^Neuer Chat/i.test(sx.title)) { title = sx.title; if (title !== meta.title) writeJson(path.join(dir, '.chat.json'), Object.assign(meta, { title })); }
+      if (sx && sx.time && sx.time.updated) st = { mtimeMs: sx.time.updated };
+    }
+    return { name, title: title || 'Neuer Chat', modified: st ? st.mtimeMs : 0 };
+  }));
+  return list.sort((a, b) => b.modified - a.modified);
+}
+function newChat() {
+  const d = new Date(), pad = (x) => String(x).padStart(2, '0');
+  let name = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  while (fs.existsSync(path.join(P.chats, name))) name += '-1';
+  fs.mkdirSync(path.join(P.chats, name), { recursive: true });
+  writeJson(path.join(P.chats, name, '.chat.json'), { title: '', created: Date.now() });
+  return name;
+}
+// Verlauf als Markdown (fuer "In Projekt umwandeln" - OpenCode bindet Sitzungen an den Ordner)
+async function chatTranscript(dir) {
+  if (!ocReady) return '';
+  const list = await ocRequest('GET', '/session?directory=' + encodeURIComponent(dir));
+  const sessions = (Array.isArray(list.json) ? list.json : []).filter((x) => !x.parentID).sort((x, y) => ((x.time && x.time.created) || 0) - ((y.time && y.time.created) || 0));
+  let out = '';
+  for (const sx of sessions) {
+    const m = await ocRequest('GET', `/session/${encodeURIComponent(sx.id)}/message?directory=${encodeURIComponent(dir)}`);
+    out += `# ${sx.title || 'Chat'}\n\n`;
+    for (const msg of Array.isArray(m.json) ? m.json : []) {
+      const who = msg.info && msg.info.role === 'user' ? '**Tim**' : '**Agent**';
+      const text = (msg.parts || []).filter((x) => x.type === 'text' && x.text && !x.synthetic).map((x) => x.text.trim()).join('\n\n');
+      if (text) out += `${who}:\n\n${text}\n\n---\n\n`;
+    }
+  }
+  return out;
+}
+async function chatToProject(name, project, say) {
+  const src = path.join(P.chats, safeName(name)); const proj = safeName(project); const dst = path.join(P.projects, proj);
+  if (!fs.existsSync(src)) throw new Error('Chat nicht gefunden');
+  if (fs.existsSync(dst)) throw new Error('Ein Projekt mit dem Namen gibt es schon');
+  say('Speichere den Chatverlauf ...');
+  const md = await chatTranscript(src).catch((e) => { log('Chatverlauf: ' + e.message); return ''; });
+  if (md) fs.writeFileSync(path.join(src, 'Chatverlauf.md'), md);
+  try { fs.rmSync(path.join(src, '.chat.json'), { force: true }); } catch { }
+  try { fs.renameSync(src, dst); } catch { fs.cpSync(src, dst, { recursive: true }); fs.rmSync(src, { recursive: true, force: true }); }
+  await git(dst, ['init', '-q']);
+  say(`Fertig: Projekt "${proj}" angelegt${md ? ', der bisherige Chat liegt darin als Chatverlauf.md' : ''}.`);
+  return { project: proj };
+}
+async function deleteChat(name) {
+  const dir = path.join(P.chats, safeName(name)); if (!fs.existsSync(dir)) return { ok: true };
+  if (ocReady) {
+    const list = await ocRequest('GET', '/session?directory=' + encodeURIComponent(dir)).catch(() => ({}));
+    for (const sx of Array.isArray(list.json) ? list.json : []) await ocRequest('DELETE', `/session/${encodeURIComponent(sx.id)}?directory=${encodeURIComponent(dir)}`).catch(() => { });
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { ok: true };
+}
 const SECRET_RE = /(^|\/)(\.env(\..*)?|id_rsa|id_ed25519|.*\.pem|.*\.pfx|.*\.p12|credentials\.json|secrets?\.json)$/i;
 
 // ------------------------------------------------------------------ Modelle
@@ -1648,14 +1772,19 @@ const routes = {
   },
   // Projekte
   'GET /api/projects': async () => listProjects(),
+  'GET /api/chats': async () => listChats(),
+  'POST /api/chats/new': async () => ({ name: newChat() }),
+  'POST /api/chats/rename': async (b) => { const n = safeName(b.name); const f = path.join(P.chats, n, '.chat.json'); writeJson(f, Object.assign(chatMeta(n), { title: String(b.title || '').trim().slice(0, 80), fixedTitle: true })); return { ok: true }; },
+  'POST /api/chats/delete': async (b) => deleteChat(b.name),
+  'POST /api/chats/to-project': async (b) => chatToProject(b.name, b.project, (t) => log(t)),
   'POST /api/projects/new': async (b) => {
     const name = safeName(b.name); const dir = path.join(P.projects, name);
     if (fs.existsSync(dir)) throw new Error('Gibt es schon');
     fs.mkdirSync(dir, { recursive: true }); await git(dir, ['init', '-q']); return projectInfo(name);
   },
   'POST /api/projects/open': async (b) => {
-    const name = safeName(b.name); const dir = path.join(P.projects, name);
-    if (!fs.existsSync(dir)) throw new Error('Projekt nicht gefunden');
+    const name = safeName(b.name); const dir = path.join(baseDir(b.kind), name);
+    if (!fs.existsSync(dir)) throw new Error(b.kind === 'chat' ? 'Chat nicht gefunden' : 'Projekt nicht gefunden');
     if (!ocReady) throw new Error('Der Agent startet noch – einen Moment.');
     const qs = '?directory=' + encodeURIComponent(dir);
     let sid = b.session;
@@ -1666,7 +1795,7 @@ const routes = {
     }
     let directory = dir;
     if (!sid) {
-      const c = await ocRequest('POST', '/session' + qs, { title: name + ' – ' + new Date().toLocaleString('de-DE') });
+      const c = await ocRequest('POST', '/session' + qs, b.kind === 'chat' ? {} : { title: name + ' – ' + new Date().toLocaleString('de-DE') });
       if (!c.json || !c.json.id) throw new Error('Sitzung konnte nicht angelegt werden: ' + (c.text || c.error || ''));
       sid = c.json.id; directory = c.json.directory || dir;
     } else { const g = await ocRequest('GET', `/session/${encodeURIComponent(sid)}${qs}`); if (g.json && g.json.directory) directory = g.json.directory; }
@@ -1674,14 +1803,14 @@ const routes = {
   },
   'POST /api/projects/sessions': async (b) => {
     if (!ocReady) return [];
-    const qs = '?directory=' + encodeURIComponent(path.join(P.projects, safeName(b.name)));
+    const qs = '?directory=' + encodeURIComponent(path.join(baseDir(b.kind), safeName(b.name)));
     const [list, status] = await Promise.all([ocRequest('GET', '/session' + qs), ocRequest('GET', '/session/status' + qs)]);
     const st = status.json || {};
     return (Array.isArray(list.json) ? list.json : []).filter((s) => !s.parentID)
       .map((s) => ({ id: s.id, title: s.title, updated: s.time && s.time.updated, busy: !!(st[s.id] && st[s.id].type && st[s.id].type !== 'idle') }))
       .sort((x, y) => (y.updated || 0) - (x.updated || 0));
   },
-  'POST /api/projects/explorer': async (b) => { const dir = b.root ? ROOT : path.join(P.projects, safeName(b.name)); openFolder(dir); return { ok: true }; },
+  'POST /api/projects/explorer': async (b) => { const dir = b.root ? ROOT : path.join(baseDir(b.kind), safeName(b.name)); openFolder(dir); return { ok: true }; },
   'POST /api/terminal': async () => { openTerminal(); return { ok: true }; },
   'POST /api/projects/upload-check': async (b) => {
     const info = await projectInfo(safeName(b.name));
@@ -1838,11 +1967,12 @@ const routes = {
   'POST /api/images/chat': async (b) => { imagesToChat(!!b.on); if (b.on) { ensureImageRules(); if (!(settings.skillPkgs || {})['bild-prompts']) await installSkillPkg('bild-prompts', { inline: 'bild-prompts' }, () => { }, 'Bild-Prompts wie ChatGPT'); } return jobStart('Bilder im Chat ' + (b.on ? 'an' : 'aus'), async (say) => { if (oc) await ocRestart(say); }); },
   'POST /api/images/generate': async (b) => generateImage(b),
   'POST /api/images/open': async () => { fs.mkdirSync(P.pictures, { recursive: true }); openFolder(P.pictures); return { ok: true }; },
-  'GET /api/gpu': async () => ({ os: OS_NAME, vram: IS_LINUX ? linuxVram() : null, processes: IS_LINUX ? vramByProcess() : [], reserve: settings.vramReserveMib, budget: settings.vramBudgetMib }),
+  'GET /api/gpu': async () => ({ os: OS_NAME, vram: IS_LINUX ? linuxVram() : null, processes: IS_LINUX ? vramByProcess() : [], exact: IS_LINUX ? vramByProcess().exact !== false : true, strata: IS_LINUX ? strataVramMib() : null, reserve: settings.vramReserveMib, budget: settings.vramBudgetMib }),
   'POST /api/gpu': async (b) => {
     const v = b.vramReserveMib == null ? (settings.vramReserveMib || 0) : Math.max(0, Math.min(16384, parseInt(b.vramReserveMib, 10) || 0));
     if (b.vramReserveMib != null) settings.vramUserSet = true;
     settings.vramReserveMib = v; if (typeof b.amdFastPrefill === 'boolean') settings.amdFastPrefill = b.amdFastPrefill;
+    if (b.vramBudgetMib != null) delete settings.vramCorr;
     if (b.vramBudgetMib != null) settings.vramBudgetMib = Math.max(0, Math.min(65536, parseInt(b.vramBudgetMib, 10) || 0));
     saveSettings();
     return strataState.up ? jobStart('Strata starten (Grafikspeicher)', async (say) => { await strataStop(say); await strataStart(say); }) : { ok: true };

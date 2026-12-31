@@ -271,3 +271,4 @@ dialog label small.muted { display: block; font-weight: 400; margin: 2px 0; }
 .img-model-btns { display: flex; gap: 6px; flex-shrink: 0; }
 .img-custom { margin: 10px 0; } .img-custom summary { cursor: pointer; font-weight: 600; }
 .img-custom .search-row { margin-top: 6px; }
+.vram-sum { display: grid; gap: 4px; margin: 8px 0; } .vram-sum > div { display: flex; justify-content: space-between; } .vram-sum b.bad, small.bad { color: #ff8a8a; }

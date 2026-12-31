@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.0
+- **Einfache Chats:** neuer Bereich „💬 Chats“ links – einfach losreden, ohne Projekt (Ideen, Fragen, D&D-Charakter bauen …). Jeder Chat hat einen eigenen kleinen Ordner, bekommt automatisch einen Titel und lässt sich umbenennen oder löschen
+- **„Als Projekt speichern“:** wird aus einem Chat doch was Größeres, macht ein Klick ein Projekt (mit Git) daraus – alle Dateien kommen mit, der bisherige Verlauf liegt als Chatverlauf.md im Projekt
+- **Grafikspeicher-Anzeige korrigiert:** Die Werte pro Programm waren viel zu hoch (die Summe lag über der Größe der Karte), weil der Kernel auch ausgelagerte und mit dem Desktop geteilte Puffer mitzählt. Jetzt zählt nur, was wirklich im Grafikspeicher liegt. Neu: übersichtlich Strata / Desktop & Programme / frei
+- **Obergrenze für Strata wird jetzt eingehalten:** Strata nahm sich mehr als die Reserve versprach. Die Suite misst nach dem Start nach, startet Strata bei Überschreitung einmal mit passender Reserve neu und merkt sich die Korrektur für dieses Modell
+
 ## 1.9.0
 - **Bildmodelle zur Auswahl** (Tab Modelle → Bildgenerator): installieren, wechseln und löschen wie bei den Sprachmodellen
   - **Chroma1-HD** (neu, empfohlen): unzensiert, Apache 2.0, sehr gute Qualität bei Foto, Fantasy, Anime und Kunst – gründlicher (30 Schritte), dafür langsamer; ~15 GB

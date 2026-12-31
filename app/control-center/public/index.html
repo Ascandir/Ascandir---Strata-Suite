@@ -32,6 +32,12 @@
       <button class="btn strata-btn" id="btnStrata" disabled>…</button>
     </section>
 
+    <section class="card chats">
+      <div class="card-head"><span>💬 Chats</span>
+        <button class="btn small primary" id="btnNewChat" title="Einfach drauflos chatten – ohne Projekt">＋ Neuer Chat</button></div>
+      <div class="list" id="chatList"><div class="empty">Lade …</div></div>
+    </section>
+
     <section class="card projects">
       <div class="card-head"><span>Lokale Projekte</span>
         <button class="btn small" id="btnNewProject" title="Neues Projekt anlegen">＋ Neu</button></div>
@@ -82,6 +88,9 @@
         <select id="sessionSelect" title="Sitzung wählen" disabled></select>
         <button class="btn small" id="btnNewSession" disabled>＋ Neue Sitzung</button>
         <button class="btn small" id="btnUpload" disabled>⬆ Hochladen</button>
+        <button class="btn small" id="btnChatToProject" hidden>📁 Als Projekt speichern</button>
+        <button class="btn small ghost" id="btnChatRename" hidden title="Chat umbenennen">✏️</button>
+        <button class="btn small ghost" id="btnChatDelete" hidden title="Chat löschen">🗑</button>
         <button class="btn small ghost" id="btnExplorer" disabled title="Projektordner öffnen">📁</button>
         <button class="btn small ghost" id="btnPopout" disabled title="Chat in eigenem Tab öffnen">↗</button>
       </div>
@@ -89,7 +98,8 @@
       <div class="chat-frame">
         <div class="placeholder" id="chatPlaceholder">
           <h2>Willkommen, Tim 👋</h2>
-          <p>Wähle links ein Projekt oder lege ein neues an. Der Agent öffnet sich dann hier.</p>
+          <p>Einfach losreden? <b>＋ Neuer Chat</b> – zum Beispiel für einen D&amp;D-Charakter, eine Idee oder eine Frage. Für Code und Tools wähle links ein Projekt oder lege eins an. Einen Chat kannst du später jederzeit als Projekt speichern.</p>
+          <p><button class="btn primary" id="btnNewChat2">＋ Neuer Chat</button></p>
           <p class="hint">Tipp: Mit <kbd>Tab</kbd> im Chat wechselst du zwischen <b>build</b> (darf ändern) und <b>plan</b> (nur planen). Hilfs-Agenten rufst du mit <b>@name</b>.</p>
         </div>
         <iframe id="chatFrame" title="Agent" hidden></iframe>
@@ -249,7 +259,7 @@
           <div class="os-linux" style="margin-top:12px">
             <div class="vram-head"><b>Grafikspeicher jetzt</b> <span id="vramNow" class="muted">…</span> <button class="btn small ghost" id="btnVramRefresh">↻</button></div>
             <div class="vram-bar"><span id="vramBar"></span></div>
-            <div id="vramProcs" class="vram-procs"></div>
+            <div id="vramProcs"></div>
             <p class="muted" style="margin:10px 0 4px"><b>Obergrenze für Strata</b> – so viel darf Strata höchstens belegen, egal wie viel beim Start frei ist. Der Rest bleibt für Desktop, Browser, Discord und Spiele. Weniger = etwas langsamer, aber dein PC friert nicht ein.</p>
             <div class="radio-row" id="budgetRow">
               <label><input type="radio" name="budget" value="0"> keine</label><label><input type="radio" name="budget" value="8192"> 8 GB</label>
