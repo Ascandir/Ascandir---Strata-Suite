@@ -2692,7 +2692,7 @@ server.listen(settings.port, LISTEN, async () => {
   if (!settings.setupDone) { runSetup(); return; }      // Ersteinrichtung startet von selbst
   try {
     if (!settings.chatModels) await refreshChatModels();
-    applyOcConfig(); ensureSkillRules(); if (imageState().inChat) ensureImageRules();
+    applyOcConfig(); ensureSkillRules(); if (imageState().inChat) { imagesToChat(true); ensureImageRules(); }   // Werkzeug-Einstellungen nach Updates auffrischen
     // mitgelieferte Skills nach einem Update auffrischen (sonst bleibt die alte Anleitung liegen)
     for (const pkg of Object.values(settings.skillPkgs || {})) if (pkg.inline) {
       const from = path.join(HERE, 'skills', pkg.inline, 'SKILL.md');
