@@ -65,6 +65,8 @@ Bildmodelle (vor allem Z-Image) kennen die D&D-Völker kaum und malen sonst eine
 - **chroma** und eigene Modelle verstehen `negativ` (was NICHT im Bild sein soll, englische Stichworte, z. B. `"helmet, armor, text"`). Nur setzen, wenn Tim etwas ausschließt oder ein Fehler immer wieder auftaucht – sonst nimmt die Suite eine gute Standardliste.
 - **Eigene Modelle (SDXL, Pony, Illustrious, SD 1.5)** mögen **kürzere Beschreibungen mit Stichworten**, getrennt durch Kommas: `"1 dwarf, old blacksmith, red braided beard, leather apron, glowing hammer, stone forge, sparks, warm firelight, medium shot"`. Bei **Pony**-Modellen vorne `"score_9, score_8_up, score_7_up, "` anfügen, bei **Illustrious** `"masterpiece, best quality, "`.
 
+**Nachschliff (`nachschliff`):** Tim kann in der Suite einstellen, dass nach dem Malen ein zweites Modell den Look drüberlegt – Standard: Chroma malt (hält sich an die Beschreibung), Z-Image Turbo gibt den Z-Image-Look. Das passiert automatisch, du musst nichts angeben. Nur wenn Tim es für ein Bild ausdrücklich anders will: `nachschliff: "aus"` (reines Chroma) oder ein anderes Modell-Kürzel. Schreib die Beschreibung trotzdem gegliedert wie oben – für den Nachschliff wird sie automatisch umgewandelt.
+
 ## 3. Format wählen
 Setz `format` – die Suite rendert dann automatisch in Tims Standardgröße (2K). **width/height nur, wenn Tim selbst eine Auflösung nennt** („in 1920x1080“, „4K“ = 3840x2160 ist zu groß, dann 2560x1440 nehmen und das sagen).
 | Bild | format |

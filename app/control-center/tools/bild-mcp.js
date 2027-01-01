@@ -25,6 +25,7 @@ const TOOL = {
       staerke: { type: 'number', description: 'Nur mit vorlage: wie stark geändert wird. Ohne bereich (ganzes Bild): 0.2–0.3 kleine Änderung, 0.35–0.45 mittlere, 0.5–0.6 große (Standard 0.35). Mit bereich (nur dort): 0.5–0.75 (Standard 0.65)' },
       referenzen: { type: 'array', items: { type: 'string' }, description: 'Referenzbilder für GLEICHES GESICHT / GLEICHE FIGUR in einem neuen Bild (1–3): "anhang", "letztes", Adressen von Bildern aus dem Chat oder "charakter:Name". Dann malt das Bearbeitungsmodell (Qwen-Image-Edit) und prompt ist eine Anweisung, z. B. "Show the same woman from image 1 sitting in a tavern ..."' },
       charakter: { type: 'string', description: 'Name eines gespeicherten Charakters (siehe Werkzeug charaktere_liste): Beschreibung und Referenzbilder werden automatisch benutzt, damit die Figur gleich aussieht' },
+      nachschliff: { type: 'string', description: 'Optional: Modell-Kürzel, dessen LOOK über das fertige Bild gelegt wird (z. B. modell chroma für die Treue + nachschliff zimage für den Z-Image-Stil). aus = Tims Standard-Nachschliff abschalten. Meist weglassen – Tim stellt das in der Suite ein' },
       modell: { type: 'string', description: 'Bildmodell-Kürzel. Weglassen = Tims Standard. Beim Nachbessern dasselbe wie beim letzten Bild' },
       negativ: { type: 'string', description: 'Nur für Modelle, die es verstehen (siehe unten): was NICHT im Bild sein soll, englische Stichworte' },
       stil: { type: 'string', enum: ['chatgpt', 'foto', 'fantasy', 'anime', 'comic', 'pixel', 'keiner'], description: 'Nur angeben, wenn Tim einen bestimmten Stil will. Sonst gilt sein Standard-Stil aus der Suite (meist chatgpt: poliert, natürliche Farben, weiches Licht)' },
@@ -67,7 +68,7 @@ function suiteReq(method, p, obj) {
   });
 }
 function callSuite(args) {
-  const body = JSON.stringify({ refs: args.referenzen, character: args.charakter, init: args.vorlage, strength: args.staerke, area: args.bereich, format: args.format, model: args.modell, negative: args.negativ, prompt: args.prompt, width: args.width, height: args.height, seed: args.seed, n: args.anzahl, style: args.stil });
+  const body = JSON.stringify({ finish: args.nachschliff, refs: args.referenzen, character: args.charakter, init: args.vorlage, strength: args.staerke, area: args.bereich, format: args.format, model: args.modell, negative: args.negativ, prompt: args.prompt, width: args.width, height: args.height, seed: args.seed, n: args.anzahl, style: args.stil });
   return new Promise((resolve, reject) => {
     const u = new URL('/api/images/generate', SUITE);
     const req = http.request(u, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => {

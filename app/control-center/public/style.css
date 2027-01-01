@@ -302,3 +302,5 @@ body:not([data-server]) .only-server, body[data-server] .no-server { display: no
 #idleSel, #idleSelDesk { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #1a1e2b; color: inherit; font: inherit; }
 #btnServicesOn { margin-top: 18px; } #wakeCmd { overflow-wrap: anywhere; }
 .img-running { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; margin: 8px 0; border: 1px solid #4b55a8; border-radius: 10px; background: #151926; }
+.finish-row { display: grid; gap: 6px; padding: 10px 12px; margin: 8px 0; border: 1px solid var(--line); border-radius: 10px; }
+.finish-row label { display: flex; gap: 8px; align-items: center; }

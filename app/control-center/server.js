@@ -1167,7 +1167,7 @@ function imageState() {
     installing: !!runningJob('Bildmodell ' + m.label) }));
   return { engine: !!exe, model: act.id, modelLabel: act.label, ready: !!exe && modelReady(act), models, quant: QWEN_Q[settings.imageQuant] ? settings.imageQuant : 'Q8_0',
     installing: !!runningJob('Bildgenerator') || models.some((m) => m.installing), sizeGb: Math.round(modelBytes(act) / 1e8) / 10,
-    inChat: !!mcpServers(readJson(P.ocJson, {})).bilder, civitaiKey: !!settings.civitaiKey, chromaQuality: settings.chromaQuality === 'standard' ? 'standard' : 'max', hiresMode: settings.hiresMode === 'detail' ? 'detail' : 'clean',
+    inChat: !!mcpServers(readJson(P.ocJson, {})).bilder, civitaiKey: !!settings.civitaiKey, chromaQuality: settings.chromaQuality === 'standard' ? 'standard' : 'max', hiresMode: settings.hiresMode === 'detail' ? 'detail' : 'clean', finishFor: settings.finishFor || {}, finishStrength: Number(settings.finishStrength) || 0.35,
     loras: loras().map((l) => ({ id: l.id, label: l.label, family: l.family, familyLabel: LORA_FAMILIES[l.family], weight: l.weight, on: !!l.on, trigger: l.trigger, url: l.page, installed: loraReady(l), installing: !!runningJob('LoRA ' + l.label) })),
     loraFamilies: Object.entries(LORA_FAMILIES).map(([id, label]) => ({ id, label })) };
 }
@@ -1603,6 +1603,15 @@ async function resolveRefs(list) {
   }
   return [...new Set(out)].slice(0, 3);
 }
+// Nachschliff-Modell: Einstellung (Modelle -> Bildgenerator) oder Angabe im Auftrag ("nachschliff": "zimage" / "aus")
+function finishModelFor(m, b) {
+  if (m.edit || m.video) return null;
+  const want = b.finish != null ? String(b.finish) : (settings.finishFor && settings.finishFor[m.id]) || '';
+  if (!want || /^(aus|off|none|kein)$/i.test(want)) return null;
+  const fm = imgModel(want); if (!fm || fm.id === m.id || fm.edit || fm.video || !modelReady(fm)) return null;
+  const st = Math.max(0.15, Math.min(0.7, parseFloat(b.finishStrength) || Number(settings.finishStrength) || 0.35));
+  return { m: fm, strength: st };
+}
 // aktueller Stand fuer die Statusleiste im Chat
 let imgState = { state: 'idle' }, strataPausedForImage = false;
 function imgStatus(patch) { imgState = Object.assign({}, imgState, patch); broadcast({ type: 'image', s: imgState }); }
@@ -1711,16 +1720,32 @@ async function generateImageNow(b, gen = imgCancelGen) {
     imgStatus({ state: 'error', error: tail.slice(0, 300) });
     throw new Error('Das Bild konnte nicht erzeugt werden: ' + tail + hint);
   }
+  // Nachschliff: Bild mit einem zweiten Modell leicht uebermalen (Aufbau bleibt, Look wird uebernommen) - z. B. Chroma-Treue + Z-Image-Look
+  const fin = finishModelFor(m, b);
+  if (fin) {
+    const ffp = {}; for (const [k, f] of Object.entries(fin.m.files)) ffp[k] = imgPath(f);
+    const flat = prompt.replace(/^\s*[A-Z][A-Z0-9 /&-]{2,40}:\s*/gm, '').replace(/\s*\n+\s*/g, ' ').trim().replace(/[\s.,;]+$/, '');
+    const zPrompt = `${flat}. ${fin.m.family === 'zimage' ? (IMG_STYLES[style].zimage || IMG_STYLES[style].text || '') : (IMG_STYLES[style].text || '')}`;
+    for (const f of files) {
+      checkCancel(gen);
+      imgStatus({ state: 'finishing', model: m.label + ' + ' + fin.m.label, step: 0, steps: 0 });
+      const tmp = path.join(P.temp, 'nachschliff-' + path.basename(f));
+      const fargs = fin.m.args(ffp).concat(['-i', f, '--strength', String(fin.strength), '-p', zPrompt, '-W', String(w), '-H', String(h), '-s', String(seed), '-o', tmp, '--offload-to-cpu', '--vae-tiling']);
+      const fr = await run(exe, fargs, { cwd: path.dirname(exe), env, timeout: 30 * 60000, onData, onSpawn: (c) => { imgChild = c; } }); imgChild = null; checkCancel(gen);
+      if (fr.code === 0 && exists(tmp)) { fs.copyFileSync(tmp, f); fs.rmSync(tmp, { force: true }); } else log('Nachschliff fehlgeschlagen: ' + fr.out.trim().split(/\r?\n/).slice(-3).join(' | '));
+    }
+  }
   if (upscale) {
     imgStatus({ state: 'upscaling', step: 0, steps: 0 });
     for (const f of files) { checkCancel(gen); await upscaleTo(f, tw, th, exe, env).catch((er) => log('Hochskalieren: ' + er.message)); }
   }
   const total = Math.round((Date.now() - t0) / 1000);
+  const finLabel = fin ? ` + ${fin.m.label}-Look` : '';
   const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.chatPort}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
   imgStatus({ state: 'done', images: images.map((x) => ({ url: x.url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '') })), seconds: total });
-  for (const f of files) writeJson(f.replace(/\.png$/i, '.json'), { seconds: total, model: m.label, width: tw, height: th, seed, style: IMG_STYLES[style].label, edited: !!init, refs: refs.length, created: Date.now() });
+  for (const f of files) writeJson(f.replace(/\.png$/i, '.json'), { seconds: total, model: m.label + finLabel, width: tw, height: th, seed, style: IMG_STYLES[style].label, edited: !!init, refs: refs.length, created: Date.now() });
   log(`Bild fertig in ${total} s: ${files.join(', ')}`);
-  return { ok: true, refs: refs.map((r) => path.basename(r)), switchedFrom: switched, character: ch ? ch.name : null, loras: lo.used || [], edited: init ? path.basename(init) : null, strength: init ? strength : null, area: boxes, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: total, images, pausedStrata: paused };
+  return { ok: true, finish: fin ? fin.m.label : null, refs: refs.map((r) => path.basename(r)), switchedFrom: switched, character: ch ? ch.name : null, loras: lo.used || [], edited: init ? path.basename(init) : null, strength: init ? strength : null, area: boxes, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: total, images, pausedStrata: paused };
 }
 // KI-Hochskalierer (RealESRGAN x4plus, BSD-Lizenz, ~64 MB) + Verkleinern auf die Zielgroesse mit ffmpeg (Lanczos)
 const UPSCALER = ['gemeinsam', 'RealESRGAN_x4plus.pth', null, null, 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth'];
@@ -2501,6 +2526,12 @@ const routes = {
     try { fs.rmSync(charDir(c.name), { recursive: true, force: true }); } catch { }
     settings.characters = characters().filter((x) => x !== c); saveSettings(); return { ok: true };
   },
+  'POST /api/images/finish': async (b) => {
+    const m = imgModel(b.model); if (!m) throw new Error('Unbekanntes Bildmodell');
+    settings.finishFor = Object.assign({}, settings.finishFor, { [m.id]: b.finish && imgModel(b.finish) ? b.finish : '' });
+    if (b.strength != null) settings.finishStrength = Math.max(0.15, Math.min(0.7, Number(b.strength) || 0.35));
+    saveSettings(); return { ok: true };
+  },
   'POST /api/images/hires-mode': async (b) => { settings.hiresMode = b.mode === 'detail' ? 'detail' : 'clean'; saveSettings(); return { ok: true }; },
   'POST /api/images/chroma-quality': async (b) => { settings.chromaQuality = b.quality === 'standard' ? 'standard' : 'max'; saveSettings(); return { ok: true }; },
   'POST /api/images/lora/add': async (b) => { const l = await addLora(b); return Object.assign({ lora: l }, await jobStart('LoRA ' + l.label, (say) => installLora(l.id, say))); },
@@ -2719,6 +2750,7 @@ if (settings.serverMode) {
   api.listen(settings.apiPort, LISTEN);
 }
 // Leerlauf (Server-Modus und Desktop): hatte Strata idleStopMin Minuten nichts zu tun, wird es beendet (die naechste Nachricht startet es wieder)
+if (!settings.finishFor) { settings.finishFor = { chroma: 'zimage' }; saveSettings(); }
 if (!settings.serverMode && !settings.idleDesktopSet) { settings.idleStopMin = 5; settings.idleDesktopSet = true; saveSettings(); }
 {
   // Am Desktop sprechen SillyTavern/Foundry Strata direkt an (ohne die Suite) - deshalb oefter nachsehen, ob es gerade arbeitet

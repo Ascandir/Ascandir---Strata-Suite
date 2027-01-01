@@ -658,6 +658,18 @@ async function loadImages() {
     });
   }).catch(() => { });
   const chroma = s.models.find((m) => m.id === 'chroma');
+  const act = s.models.find((m) => m.active);
+  const finOpts = s.models.filter((m) => m.installed && !m.edit && !m.video && act && m.id !== act.id);
+  $('#finishRow').hidden = !act || !act.installed || !finOpts.length;
+  if (act) {
+    $('#finishFrom').textContent = act.label;
+    $('#finishSel').innerHTML = '<option value="">kein Nachschliff</option>' + finOpts.map((m) => `<option value="${m.id}">${esc(m.label)}-Look</option>`).join('');
+    $('#finishSel').value = s.finishFor[act.id] || '';
+    $('#finishSel').onchange = () => api('/api/images/finish', { model: act.id, finish: $('#finishSel').value }).then(() => toast('Nachschliff gespeichert')).catch((e) => toast(e.message, true));
+    $('#finishStr').onchange = () => api('/api/images/finish', { model: act.id, finish: $('#finishSel').value, strength: Number($('#finishStr').value) }).then(() => toast('Stärke gespeichert')).catch((e) => toast(e.message, true));
+  }
+  $('#finishStr').value = s.finishStrength; $('#finishStrV').textContent = Number(s.finishStrength).toFixed(2);
+  $('#finishStr').oninput = () => { $('#finishStrV').textContent = Number($('#finishStr').value).toFixed(2); };
   $('#chromaQRow').hidden = !(chroma && chroma.installed); $('#hiresMode').value = s.hiresMode || 'clean'; $('#chromaQuality').value = s.chromaQuality || 'max';
   $('#loraFamily').innerHTML = '<option value="">Modell: automatisch</option>' + s.loraFamilies.map((f) => `<option value="${f.id}">${esc(f.label)}</option>`).join('');
   $('#loraList').innerHTML = s.loras.map((l) => `<div class="img-model"><div><label class="toggle-row" style="margin:0"><input type="checkbox" data-loraon="${l.id}" ${l.on ? 'checked' : ''}> <b>${esc(l.label)}</b></label>

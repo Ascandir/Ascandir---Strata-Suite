@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.24.0
+- **Nachschliff – Chroma malt, Z-Image macht den Look:** Nach dem Malen kann ein zweites Bildmodell das fertige Bild leicht übermalen. Aufbau, Figuren, Haltung und Anzahl bleiben wie bei Chroma (das sich an die Beschreibung hält), Licht, Haut, Materialien und der ganze Stil kommen von Z-Image. Für Chroma ist Z-Image Turbo als Nachschliff voreingestellt, sobald es installiert ist
+- Einstellbar unter Modelle → Bildgenerator: welches Modell den Look liefert und wie stark (0,3 = nur der Look, 0,5 = stärker übermalt). Gilt pro Bildmodell
+- Der Agent kann den Nachschliff für ein einzelnes Bild abschalten, wenn du das willst („diesmal reines Chroma“)
+- Unter dem Bild steht dann z. B. „Chroma1-HD + Z-Image Turbo-Look“
+
 ## 1.23.1
 - **D&D-Völker im Bild:** Bildmodelle (vor allem Z-Image) kennen Tiefling, Drachenblütige, Halborks & Co. kaum und malen sonst Menschen. Der Skill „Bild-Prompts“ hat jetzt eine Vorlage fürs Aussehen aller gängigen 5e-Völker (Hörner, Hautfarbe, Ohren, Größe, Schuppen, Schwanz …) – der Agent beschreibt das Volk immer sichtbar, statt nur den Namen zu nennen
 
