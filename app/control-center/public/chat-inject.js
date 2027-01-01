@@ -77,6 +77,7 @@
   <div class="lb" id="lb"><img id="lbimg" alt=""><div class="lbbar"><a id="lbdl" download>⬇ Speichern</a><button id="lbx">✕ Schließen</button></div></div>`;
   (document.body || document.documentElement).appendChild(host);
   const $ = (id) => root.getElementById(id);
+  const escH = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const css = document.createElement('style');
   css.textContent = `img[src*="/bilder/"]{cursor:zoom-in;border-radius:12px;max-width:min(100%,300px);max-height:420px;width:auto;height:auto;object-fit:contain}
     .session-turn-thinking-heading{display:none!important}
@@ -140,6 +141,55 @@
   }
   new MutationObserver(() => { if (img && (!inline || !inline.isConnected)) requestAnimationFrame(place); }).observe(document.documentElement, { childList: true, subtree: true });
 
+  // ---------------------------------------------------------------- Bildmodell-Wahl neben der Modellauswahl unten
+  const chip = document.createElement('div'); chip.className = 'ss-imgchip'; chip.style.cssText = 'display:inline-flex;position:relative';
+  const cr = chip.attachShadow({ mode: 'open' });
+  cr.innerHTML = `<style>
+    * { box-sizing: border-box; font-family: inherit; }
+    button.b { height: 28px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 13px; cursor: pointer; opacity: .75; max-width: 190px; }
+    button.b:hover { opacity: 1; background: rgba(127,127,127,.12); }
+    .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .menu { position: fixed; min-width: 240px; background: #1a1e2b; color: #e8eaf4; border: 1px solid #2f3447; border-radius: 12px; padding: 6px; box-shadow: 0 12px 34px rgba(0,0,0,.45); display: none; z-index: 100; }
+    .menu.on { display: block; }
+    .h { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #8a90a6; padding: 6px 8px 4px; }
+    .it { padding: 7px 9px; border-radius: 8px; cursor: pointer; font-size: 13px; display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+    .it:hover { background: #262b3d; } .it.on { background: #262b3d; }
+    .tag { font-size: 11px; color: #9aa0b8; } .tag.u { color: #ff9fd0; }
+    hr { border: 0; border-top: 1px solid #2f3447; margin: 5px 0; }
+    .more { color: #a9b1ff; }
+  </style><button class="b" type="button" title="Bildmodell wählen"><span>🎨</span><span class="lbl">Bild</span><span>▾</span></button><div class="menu"></div>`;
+  let imgModels = null;
+  async function loadImgModels() { try { imgModels = await (await fetch('/__suite/image-models')).json(); } catch { imgModels = null; } renderChip(); }
+  function renderChip() {
+    const lbl = cr.querySelector('.lbl');
+    const act = imgModels && imgModels.models.find((m) => m.active);
+    lbl.textContent = act ? act.label : (imgModels && imgModels.models.length ? 'Bildmodell' : 'Kein Bildmodell');
+    cr.querySelector('.menu').innerHTML = '<div class="h">Bildmodell für den Chat</div>' + ((imgModels && imgModels.models.length) ? imgModels.models.map((m) =>
+      `<div class="it ${m.active ? 'on' : ''}" data-id="${escH(m.id)}"><span>${m.active ? '✓ ' : ''}${escH(m.label)}</span><span class="tag ${m.uncensored ? 'u' : ''}">${m.uncensored ? 'unzensiert · ' : ''}${escH(m.speed || '')}</span></div>`).join('') : '<div class="it" style="cursor:default;color:#8a90a6">Noch keins installiert</div>')
+      + '<hr><div class="it more" data-more="1">Bildmodelle verwalten …</div>';
+  }
+  cr.querySelector('.b').onclick = (e) => {
+    e.stopPropagation(); const m = cr.querySelector('.menu'); const on = !m.classList.contains('on');
+    if (on) { const r = cr.querySelector('.b').getBoundingClientRect(); m.style.left = Math.max(8, Math.min(r.left, innerWidth - 260)) + 'px'; m.style.bottom = (innerHeight - r.top + 6) + 'px'; }
+    m.classList.toggle('on', on); if (on) loadImgModels();
+  };
+  cr.querySelector('.menu').onclick = async (e) => {
+    e.stopPropagation(); const it = e.target.closest('.it'); if (!it) return;
+    cr.querySelector('.menu').classList.remove('on');
+    if (it.dataset.more) { try { window.parent.postMessage({ type: 'strata-suite', open: 'models' }, '*'); } catch { } return; }
+    if (!it.dataset.id) return;
+    try { await fetch('/__suite/image-models', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: it.dataset.id }) }); } catch { }
+    loadImgModels();
+  };
+  document.addEventListener('click', () => cr.querySelector('.menu').classList.remove('on'));
+  function placeChip() {
+    const btn = document.querySelector('button[data-action="prompt-model"]'); if (!btn) return;
+    const anchor = btn.closest('[data-component="tooltip-v2-trigger"]') || btn;
+    if (chip.previousElementSibling !== anchor || !chip.isConnected) anchor.after(chip);
+  }
+  new MutationObserver(() => { if (!chip.isConnected || chip.previousElementSibling === null) requestAnimationFrame(placeChip); }).observe(document.documentElement, { childList: true, subtree: true });
+  setInterval(placeChip, 2000); loadImgModels();
+
   // ---------------------------------------------------------------- Strata-Hinweis
   function onStrata(s) {
     const p = $('pill'); let t = '', wait = false;
@@ -157,7 +207,6 @@
   // ---------------------------------------------------------------- Denkschritte
   const sessionId = () => (location.pathname.match(/\/session\/(ses_[A-Za-z0-9]+)/) || [])[1];
   let drawerTimer = null;
-  const escH = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   async function loadSteps() {
     const id = sessionId(); if (!id) { $('db').innerHTML = '<div class="empty">Kein Chat geöffnet.</div>'; return; }
     let msgs = []; try { msgs = await (await fetch(`/session/${id}/message`)).json(); } catch { }
@@ -196,6 +245,7 @@
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.type === 'image' && m.s) onImg(m.s);
       else if (m.type === 'strata' && m.s) onStrata(m.s);
+      else if (m.type === 'image-model') loadImgModels();
     };
     es.onerror = () => { es.close(); setTimeout(connect, 3000); };
   }

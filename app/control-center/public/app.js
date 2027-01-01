@@ -54,6 +54,8 @@ function onStrata(s) {
   $('#strataWarn').hidden = !!(s.up || s.starting || !state.current);
 }
 $('#btnWarnStart').onclick = () => $('#btnStrata').click();
+// Nachrichten aus dem Chat (z. B. "Bildmodelle verwalten")
+window.addEventListener('message', (e) => { const d = e.data; if (d && d.type === 'strata-suite' && d.open === 'models') { showView('models'); setTimeout(() => { const c = $('#imgCard'); if (c) c.scrollIntoView({ behavior: 'smooth' }); }, 300); } });
 // ------------------------------------------------------------------ Statusleiste im Chat: was macht Strata, was macht das Bild?
 const mmss = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 function renderActivity() {
@@ -167,6 +169,7 @@ function connectLive() {
     else if (m.type === 'network-changed') { if (state.view === 'settings') loadNetwork(); }
     else if (m.type === 'projects-changed') { loadProjects().then(() => { if (state.view === 'github') renderRepos(); }); }
     else if (m.type === 'catalog-changed') { loadCatalog(); loadAgents(); }
+    else if (m.type === 'image-model') { if (state.view === 'models') loadImages(); toast('🎨 Bildmodell: ' + m.label); }
     else if (m.type === 'image') { onImage(m.s); if (m.s && m.s.state === 'done' && state.view === 'models') loadImages(); }
     else if (m.type === 'models-changed') { loadInfo(); if (state.view === 'models') { loadModels(); loadStrataCatalog(true); } }
     else if (m.type === 'shutdown') onShutdownStep(m.step);

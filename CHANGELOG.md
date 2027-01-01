@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.16.0
+- **Bildmodell direkt im Chat wechseln:** unten im Chat neben der Modellauswahl gibt es jetzt „🎨 [Bildmodell] ▾“. Ein Klick zeigt alle installierten Bildmodelle (mit „unzensiert“ und Tempo) – auswählen, fertig. Das gewählte Modell gilt ab dem nächsten Bild als Standard; „Bildmodelle verwalten …“ springt in der Suite direkt zum Bildgenerator
+
 ## 1.15.1
 - **Fix: Chats umbenennen ging nicht:** im Namensfeld hat die Enter-Taste den ersten Knopf („Abbrechen“) ausgelöst statt „Speichern“. Jetzt speichert Enter – das gilt für alle Eingabefenster der Suite (neues Projekt, neue Gruppe usw.)
 - Umbenennen gilt jetzt auch im Chat selbst (Reiter oben), und ein Umbenennen dort übernimmt die Chat-Liste links

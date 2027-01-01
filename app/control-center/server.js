@@ -2225,6 +2225,12 @@ const chatProxy = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname.startsWith('/bilder/')) return serveImage(url, res);
   if (url.pathname === '/__suite/inject.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUBLIC, 'chat-inject.js')).pipe(res); }
   if (url.pathname === '/__suite/image-status') return send(res, 200, imgState);
+  if (url.pathname === '/__suite/image-models' && req.method === 'GET') { const st = imageState(); return send(res, 200, { active: st.model, models: st.models.filter((x) => x.installed).map((x) => ({ id: x.id, label: x.label, uncensored: x.uncensored, speed: x.speed, active: x.active })) }); }
+  if (url.pathname === '/__suite/image-models' && req.method === 'POST') {
+    let body = ''; req.on('data', (d) => { body += d; if (body.length > 10000) req.destroy(); });
+    req.on('end', () => { try { const b = JSON.parse(body || '{}'); const m = imgModel(b.model); if (!m || !modelReady(m)) return send(res, 400, { error: 'Bildmodell nicht installiert' }); settings.imageModel = m.id; saveSettings(); broadcast({ type: 'image-model', model: m.id, label: m.label }); send(res, 200, { ok: true, label: m.label }); } catch (e) { send(res, 400, { error: e.message }); } });
+    return;
+  }
   if (url.pathname === '/__suite/preview') { const f = path.join(P.temp, 'bild-vorschau.png'); if (!exists(f)) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return fs.createReadStream(f).pipe(res); }
   if (url.pathname === '/__suite/live') {                           // Live-Daten (Bild-Fortschritt, Strata) fuer die Chat-Ergaenzung
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
