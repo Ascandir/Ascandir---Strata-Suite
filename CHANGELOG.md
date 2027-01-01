@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.0
+- **Bilder erscheinen jetzt direkt im Chat.** Die Chat-Oberfläche hat Bilder von der Suite blockiert (Sicherheitsregel: nur Bilder von der eigenen Adresse) – darum stand dort nur der Bildtitel. Der Chat läuft jetzt über einen kleinen Vermittler der Suite, der die Bilder unter derselben Adresse ausliefert
+- **Statusleiste über dem Chat:** zeigt immer, was gerade passiert – „🧠 Qwen4 … schreibt · 35 Tokens/s“, „macht Pause, solange das Bild entsteht“, „🎨 Chroma1-HD – malt · Schritt 12/30 · 2048×1408 · 1:12“ mit Fortschrittsbalken und Live-Vorschau, die sich beim Malen langsam schärft. Fertige Bilder dort anklicken = groß ansehen
+- **Bilder standardmäßig in 2K** (längste Seite 2048 Pixel): erst in der Größe gemalt, für die die Modelle trainiert sind, dann mit einem zweiten Durchgang sauber auf 2K vergrößert – so gibt es keine doppelten Körper oder verzerrten Bilder. Nennst du eine Auflösung („in 1920x1080“), gilt die. Umschaltbar im Tab Modelle → Bildgenerator (2K / Normal)
+- Der Agent sagt nicht mehr „Hier ist das Bild“, bevor es fertig ist, und meldet Fehler ehrlich
+- Mitgelieferte Skills werden nach einem Update automatisch aufgefrischt
+
 ## 1.10.0
 - **Einfache Chats:** neuer Bereich „💬 Chats“ links – einfach losreden, ohne Projekt (Ideen, Fragen, D&D-Charakter bauen …). Jeder Chat hat einen eigenen kleinen Ordner, bekommt automatisch einen Titel und lässt sich umbenennen oder löschen
 - **„Als Projekt speichern“:** wird aus einem Chat doch was Größeres, macht ein Klick ein Projekt (mit Git) daraus – alle Dateien kommen mit, der bisherige Verlauf liegt als Chatverlauf.md im Projekt

@@ -50,9 +50,58 @@ function onStrata(s) {
   drawSpark();
   renderStatusChips();
   renderStrataButton();
+  renderActivity();
   $('#strataWarn').hidden = !!(s.up || s.starting || !state.current);
 }
 $('#btnWarnStart').onclick = () => $('#btnStrata').click();
+// ------------------------------------------------------------------ Statusleiste im Chat: was macht Strata, was macht das Bild?
+const mmss = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+function renderActivity() {
+  const s = state.strata || {}, st = state.info && state.info.settings;
+  $('#activity').hidden = !state.current;
+  const name = st && st.model ? ((state.info.chatLabel) || (st.family + ' ' + st.model)) : 'Kein Modell';
+  let cls = 'off', txt;
+  if (s.pausedForImage) { cls = 'wait'; txt = `🧠 ${name} – macht Pause, solange das Bild entsteht (startet danach von selbst wieder)`; }
+  else if (s.starting) { cls = 'wait'; txt = `🧠 ${name} – startet … (1–3 Minuten)`; }
+  else if (s.stopping) { cls = 'wait'; txt = `🧠 ${name} – wird beendet …`; }
+  else if (!s.up) { txt = `🧠 ${name} – aus (startet bei deiner nächsten Nachricht)`; }
+  else if (s.busy) { cls = 'busy'; const tps = s.tokens_per_s ? ` · ${s.tokens_per_s.toFixed(0)} Tokens/s` : ''; txt = `🧠 ${name} – ${phaseDe(s.phase, s.tool)}${tps}${s.elapsed_s != null ? ' · ' + mmss(s.elapsed_s * 1000) : ''}`; }
+  else { cls = 'ok'; txt = `🧠 ${name} – bereit${s.queued ? ` · ${s.queued} wartend` : ''}`; }
+  $('#actStrata').className = 'act-item ' + cls; $('#actStrata .act-text').textContent = txt;
+}
+const IMG_PHASE = { prepare: 'bereitet vor', pausing: 'wartet, bis Strata Platz macht', loading: 'lädt das Bildmodell', sampling: 'malt', upscaling: 'vergrößert auf 2K', decoding: 'fertigt das Bild', done: 'fertig', error: 'fehlgeschlagen' };
+let imgTimer = null;
+function onImage(s) {
+  if (!s || s.state === 'idle') return;
+  state.img = s; state.imgHidden = false; renderImage();
+  clearInterval(imgTimer); if (!/done|error/.test(s.state)) imgTimer = setInterval(renderImage, 1000);
+  if (s.state === 'done') toast('🎨 Bild fertig');
+}
+function renderImage() {
+  const s = state.img; const box = $('#actImg');
+  if (!s || state.imgHidden) { box.hidden = true; return; }
+  box.hidden = false; box.className = 'act-item act-img ' + (s.state === 'done' ? 'ok' : s.state === 'error' ? 'bad' : 'busy');
+  const running = !/done|error/.test(s.state);
+  const el = s.started ? mmss((running ? Date.now() : s.started + (s.seconds || 0) * 1000) - s.started) : '';
+  const size = s.width ? ` · ${s.width}×${s.height}` : '';
+  let pct = 0;
+  if (s.steps) pct = s.hires ? (s.pass === 2 ? 50 + 50 * s.step / s.steps : 50 * s.step / s.steps) : 100 * s.step / s.steps;
+  if (s.state === 'done') pct = 100;
+  const stepTxt = s.steps && running ? ` · Schritt ${s.step}/${s.steps}${s.hires ? (s.pass === 2 ? ' (2K)' : ' (Entwurf)') : ''}` : '';
+  const txt = s.state === 'error' ? `🎨 ${s.model || 'Bild'} – fehlgeschlagen: ${s.error || ''}`
+    : `🎨 ${s.model} – ${IMG_PHASE[s.state] || s.state}${stepTxt}${size} · ${el}${s.queued ? ` · ${s.queued} weitere warten` : ''}${s.state === 'done' ? ' – klick aufs Bild zum Vergrößern' : ''}`;
+  box.querySelector('.act-text').textContent = txt;
+  box.querySelector('.act-bar').hidden = !running; box.querySelector('.act-bar i').style.width = Math.round(pct) + '%';
+  const th = $('#actThumb'); const src = s.state === 'done' && s.images && s.images[0] ? s.images[0].url : s.preview;
+  th.hidden = !src; if (src && th.getAttribute('src') !== src) th.src = src;
+  th.onclick = () => { if (s.state === 'done' && s.images) openLightbox(s.images[0].url); };
+}
+$('#actImgClose').onclick = () => { state.imgHidden = true; renderImage(); };
+function openLightbox(url) { const lb = $('#lightbox'); lb.querySelector('img').src = url; lb.hidden = false; }
+$('#lbClose').onclick = () => { $('#lightbox').hidden = true; };
+$('#lightbox').onclick = (e) => { if (e.target.id === 'lightbox') $('#lightbox').hidden = true; };
+$('#lbFolder').onclick = () => api('/api/images/open', {}).catch((e) => toast(e.message, true));
+api('/api/images/status').then((s) => { if (s && s.state && !/idle|done|error/.test(s.state)) onImage(s); }).catch(() => { });
 function renderStrataButton() {
   const s = state.strata, b = $('#btnStrata'), st = state.info && state.info.settings;
   if (!state.info || !state.info.tools.strata) { b.className = 'btn strata-btn wait'; b.disabled = true; b.textContent = 'Strata wird eingerichtet …'; return; }
@@ -118,7 +167,7 @@ function connectLive() {
     else if (m.type === 'network-changed') { if (state.view === 'settings') loadNetwork(); }
     else if (m.type === 'projects-changed') { loadProjects().then(() => { if (state.view === 'github') renderRepos(); }); }
     else if (m.type === 'catalog-changed') { loadCatalog(); loadAgents(); }
-    else if (m.type === 'image') { if (m.state === 'start') toast('🎨 Bild wird erzeugt …'); else if (m.state === 'done') { toast('🎨 Bild fertig'); if (state.view === 'models') loadImages(); } }
+    else if (m.type === 'image') { onImage(m.s); if (m.s && m.s.state === 'done' && state.view === 'models') loadImages(); }
     else if (m.type === 'models-changed') { loadInfo(); if (state.view === 'models') { loadModels(); loadStrataCatalog(true); } }
     else if (m.type === 'shutdown') onShutdownStep(m.step);
     else if (m.type === 'update') { state.update = m.info; renderUpdate(); }
@@ -237,7 +286,7 @@ function resetChatView() {
 async function openProject(name, opts = {}) {
   showView('chat');
   const kind = opts.kind === 'chat' ? 'chat' : 'project';
-  state.current = name; state.kind = kind; renderProjects(); renderChats();
+  state.current = name; state.kind = kind; renderProjects(); renderChats(); renderActivity();
   $('#chatProject').textContent = kind === 'chat' ? '💬 ' + chatTitle(name) : name;
   $('#chatInfo').textContent = 'öffne …';
   ['#sessionSelect', '#btnNewSession', '#btnUpload', '#btnExplorer', '#btnPopout'].forEach((s) => $(s).disabled = false);
@@ -524,8 +573,10 @@ async function loadImages() {
   $$('input[name=imgq]').forEach((r) => r.onchange = () => api('/api/images/install', { model: 'qwen', quant: r.value }).then(() => toast('Lade die andere Qwen-Größe – Fortschritt unten rechts')).catch((e) => toast(e.message, true)));
   if (!$('#imgReady').hidden) {
     $('#imgChat').checked = s.inChat;
+    $('#imgQuality').value = s.quality || '2k';
+    $$('#imgGallery [data-lb]').forEach((a) => a.onclick = (e) => { e.preventDefault(); openLightbox(a.dataset.lb); });
     $('#imgStyle').innerHTML = s.styles.map((x) => `<option value="${x.id}" ${x.id === s.style ? 'selected' : ''}>${esc(x.label)}</option>`).join('');
-    $('#imgGallery').innerHTML = s.recent.map((im) => `<a href="${im.url}" target="_blank" rel="noopener" title="${esc(im.name)}"><img src="${im.url}" loading="lazy" alt=""></a>`).join('') || '<small class="muted">Noch keine Bilder – frag den Agenten im Chat oder probier den Schnelltest.</small>';
+    $('#imgGallery').innerHTML = s.recent.map((im) => `<a href="${im.url}" data-lb="${im.url}" title="${esc(im.name)}"><img src="${im.url}" loading="lazy" alt=""></a>`).join('') || '<small class="muted">Noch keine Bilder – frag den Agenten im Chat oder probier den Schnelltest.</small>';
   }
 }
 $('#btnImgCustom').onclick = async () => {
@@ -536,6 +587,7 @@ $('#btnImgCustom').onclick = async () => {
 };
 $('#btnCivitaiKey').onclick = () => api('/api/images/civitai-key', { key: $('#civitaiKey').value }).then((r) => { $('#civitaiKey').value = ''; toast(r.set ? 'Schlüssel gespeichert' : 'Schlüssel entfernt'); loadImages(); }).catch((e) => toast(e.message, true));
 $('#imgChat').onchange = () => api('/api/images/chat', { on: $('#imgChat').checked }).then(() => { toast($('#imgChat').checked ? 'Der Agent kann jetzt Bilder erzeugen' : 'Bilder im Chat aus'); loadImages(); }).catch((e) => toast(e.message, true));
+$('#imgQuality').onchange = () => api('/api/images/quality', { quality: $('#imgQuality').value }).then(() => toast('Bildgröße gespeichert')).catch((e) => toast(e.message, true));
 $('#imgStyle').onchange = () => api('/api/images/style', { style: $('#imgStyle').value }).then(() => toast('Bildstil gespeichert')).catch((e) => toast(e.message, true));
 $('#btnImgFolder').onclick = () => api('/api/images/open', {}).catch((e) => toast(e.message, true));
 $('#btnImgTest').onclick = async () => {

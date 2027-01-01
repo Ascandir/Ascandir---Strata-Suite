@@ -4,6 +4,7 @@
 // Alles - auch was Strata/OpenCode sonst in AppData ablegen wuerden - bleibt im Programmordner.
 'use strict';
 const http = require('http');
+const net = require('net');
 const https = require('https');
 const fs = require('fs');
 const os = require('os');
@@ -57,7 +58,7 @@ P.agents = path.join(P.ocConfig, 'agents');
 P.agentsOff = path.join(P.ocConfig, 'agents-aus');
 
 // ------------------------------------------------------------------ Einstellungen
-const DEFAULTS = { port: 4100, opencodePort: 4096, strataPort: 8080, access: 'lan', family: null, model: null, setupDone: false, wizardDone: false,
+const DEFAULTS = { port: 4100, opencodePort: 4096, chatPort: 4101, imageQuality: '2k', strataPort: 8080, access: 'lan', family: null, model: null, setupDone: false, wizardDone: false,
   // Linux: die Grafikkarte zeichnet auch den Desktop - etwas Grafikspeicher frei lassen, sonst ruckelt/haengt der Desktop
   vramReserveMib: IS_WIN ? 0 : 3072,
   // Linux: feste Obergrenze fuer Strata in MiB (0 = aus). Strata nimmt sonst allen beim Start freien Grafikspeicher minus Reserve
@@ -1024,7 +1025,7 @@ const IMG_MODELS = {
     files: { diffusion: ['chroma1-hd', 'Chroma1-HD-Q8_0.gguf', 9735409824, null, hf('silveroxides/Chroma1-HD-GGUF', 'Chroma1-HD-Q8_0.gguf')],
       t5xxl: ['gemeinsam', 't5-v1_1-xxl-encoder-Q8_0.gguf', 5061584064, null, hf('city96/t5-v1_1-xxl-encoder-gguf', 't5-v1_1-xxl-encoder-Q8_0.gguf')], vae: FLUX_AE },
     args: (f) => ['--diffusion-model', f.diffusion, '--t5xxl', f.t5xxl, '--vae', f.vae, '--steps', '30', '--cfg-scale', '4.0', '--sampling-method', 'euler'],
-    negative: true, prompts: 'natürlich',
+    negative: true, prompts: 'natürlich', hiresSteps: 30,
   },
   zimage: {
     label: 'Z-Image Turbo', uncensored: true, license: 'Apache 2.0 (frei, auch kommerziell)',
@@ -1033,7 +1034,7 @@ const IMG_MODELS = {
     files: { diffusion: ['z-image-turbo', 'z_image_turbo-Q8_0.gguf', 6577440704, null, hf('leejet/Z-Image-Turbo-GGUF', 'z_image_turbo-Q8_0.gguf')],
       llm: ['z-image-turbo', 'Qwen3-4B-Instruct-2507-Q8_0.gguf', 4280405600, null, hf('unsloth/Qwen3-4B-Instruct-2507-GGUF', 'Qwen3-4B-Instruct-2507-Q8_0.gguf')], vae: FLUX_AE },
     args: (f) => ['--diffusion-model', f.diffusion, '--llm', f.llm, '--vae', f.vae, '--steps', '8', '--cfg-scale', '1.0', '--sampling-method', 'euler'],
-    negative: false, prompts: 'natürlich',
+    negative: false, prompts: 'natürlich', hiresSteps: 8,
   },
   qwen: {
     label: 'Qwen-Image 2.1 Turbo', uncensored: false, license: 'Qwen Research License (privat ok, nicht kommerziell)',
@@ -1043,7 +1044,7 @@ const IMG_MODELS = {
       vae: [QWEN_DIR, 'qwen_image_2.1_vae_bf16.safetensors', 675508656, '71879ffd5321e6d10c3c87513e2b474b1252efa7f3dec2969214a9bf06a6dd5c', hf('unsloth/Qwen-Image-2.1-FP8', 'vae/qwen_image_2.1_vae_bf16.safetensors')],
       llm: [QWEN_DIR, 'Qwen3-VL-8B-Instruct-UD-Q4_K_XL.gguf', 5148699488, 'e3d1a6e87c5cb31e054f2c3bc0dd82ffde052f613de5eef3665b7bd33c9b703e', hf('unsloth/Qwen3-VL-8B-Instruct-GGUF', 'Qwen3-VL-8B-Instruct-UD-Q4_K_XL.gguf')] }),
     args: (f) => ['--diffusion-model', f.diffusion, '--vae', f.vae, '--llm', f.llm, '--steps', '8', '--cfg-scale', '1.0', '--sampling-method', 'euler', '--sigmas', TURBO_SIGMAS],
-    negative: false, prompts: 'natürlich',
+    negative: false, prompts: 'natürlich', hiresSteps: 8,
   },
 };
 // eigene Modelle (SDXL / SD 1.5 / Pony / Illustrious - eine einzelne .safetensors- oder .gguf-Datei von Civitai oder Hugging Face)
@@ -1059,7 +1060,7 @@ function imgModel(id) {
   return { id, custom: true, label: c.label, uncensored: !!c.uncensored, license: 'siehe Modellseite', info: `Eigenes Modell (${k.label}) von ${c.source}`, speed: 'mittel', vram: c.kind === 'sd15' ? 5000 : 8000,
     url: c.page || c.url, kind: c.kind, size: k.size,
     files: { model: [path.join('eigene', c.id), c.file, c.bytes || null, null, c.url, c.auth] },
-    args: (f) => ['-m', f.model, '--steps', k.steps, '--cfg-scale', k.cfg, '--sampling-method', 'euler_a'], negative: true, prompts: 'stichworte' };
+    args: (f) => ['-m', f.model, '--steps', k.steps, '--cfg-scale', k.cfg, '--sampling-method', 'euler_a'], negative: true, prompts: 'stichworte', hiresSteps: 20 };
 }
 const imgPath = (f) => path.join(P.imgModels, f[0], f[1]);
 const imgFileOk = (f) => { try { const st = fs.statSync(imgPath(f)); return f[2] ? st.size === f[2] : st.size > 1e6; } catch { return false; } };
@@ -1218,11 +1219,16 @@ ${IMG_RULES_MARK}-ende
   } catch (e) { log('Bild-Regeln: ' + e.message); }
 }
 let imgQueue = Promise.resolve();
+let imgWaiting = 0;
 function generateImage(b) {
-  const job = imgQueue.then(() => generateImageNow(b));
+  imgWaiting++; if (imgState.state !== 'idle' && !/done|error/.test(imgState.state)) broadcast({ type: 'image', s: Object.assign({}, imgState, { queued: imgWaiting - 1 }) });
+  const job = imgQueue.then(() => generateImageNow(b)).catch((e) => { if (imgState.state !== 'error') imgStatus({ state: 'error', error: e.message, started: imgState.started || Date.now() }); throw e; }).finally(() => { imgWaiting--; });
   imgQueue = job.catch(() => { });
   return job;
 }
+// aktueller Stand fuer die Statusleiste im Chat
+let imgState = { state: 'idle' }, strataPausedForImage = false;
+function imgStatus(patch) { imgState = Object.assign({}, imgState, patch); broadcast({ type: 'image', s: imgState }); }
 async function generateImageNow(b) {
   const m = b.model ? (imgModel(b.model) || allImgModels().find((x) => x.label.toLowerCase().includes(String(b.model).toLowerCase()))) : activeImgModel();
   if (!m) throw new Error(`Unbekanntes Bildmodell "${b.model}". Installiert: ${allImgModels().filter(modelReady).map((x) => x.id + ' (' + x.label + ')').join(', ') || 'keins'}`);
@@ -1230,15 +1236,29 @@ async function generateImageNow(b) {
   const prompt = String(b.prompt || '').trim().slice(0, 4000); if (!prompt) throw new Error('Bildbeschreibung fehlt');
   const style = IMG_STYLES[b.style] ? b.style : (IMG_STYLES[settings.imageStyle] ? settings.imageStyle : 'chatgpt');
   const fullPrompt = IMG_STYLES[style].text ? `${prompt.replace(/[\s.,;]+$/, '')}. Style: ${IMG_STYLES[style].text}` : prompt;
-  const fit = (v, d) => { const n = Math.round((parseInt(v, 10) || d) / 32) * 32; return Math.max(256, Math.min(2048, n)); };
-  const def = m.size || 1024; const w = fit(b.width, def), h = fit(b.height, def);
+  // Groesse: ohne Angabe im gewaehlten Format in 2K (laengste Seite 2048). Die Modelle sind auf ~1 Megapixel trainiert -
+  // darum erst in 1 MP malen und dann mit einem zweiten, leichten Durchgang auf 2K vergroessern (wie "Hires fix").
+  const r32 = (v) => Math.max(256, Math.min(3072, Math.round(v / 32) * 32));
+  const small = m.size === 512;
+  const fmt = /hoch|portrait|port/i.test(b.format || '') ? 'hoch' : /quer|land|wide|breit/i.test(b.format || '') ? 'quer' : 'quadrat';
+  const natural = small ? { hoch: [512, 768], quer: [768, 512], quadrat: [512, 512] }[fmt] : { hoch: [832, 1216], quer: [1216, 832], quadrat: [1024, 1024] }[fmt];
+  let tw, th;
+  if (parseInt(b.width, 10) > 0 && parseInt(b.height, 10) > 0) { tw = r32(parseInt(b.width, 10)); th = r32(parseInt(b.height, 10)); }
+  else if (parseInt(b.width, 10) > 0 || parseInt(b.height, 10) > 0) { const k = (parseInt(b.width, 10) || parseInt(b.height, 10)) / Math.max(...natural); tw = r32(natural[0] * k); th = r32(natural[1] * k); }
+  else if ((b.quality || settings.imageQuality) === 'normal' || small) { [tw, th] = natural; }
+  else { const k = 2048 / Math.max(...natural); tw = r32(natural[0] * k); th = r32(natural[1] * k); }
+  const basePx = small ? 512 * 512 : 1024 * 1024;
+  let w = tw, h = th, hires = false;
+  if (tw * th > basePx * 1.4) { const k = Math.sqrt(basePx / (tw * th)); w = Math.max(256, Math.round(tw * k / 64) * 64); h = Math.max(256, Math.round(th * k / 64) * 64); hires = true; }
   const seed = Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : Math.floor(Math.random() * 2147483647);
   const n = Math.max(1, Math.min(4, parseInt(b.n, 10) || 1));
-  // Grafikspeicher: das Bildmodell braucht ~8 GB. Reicht der freie Speicher nicht, macht Strata kurz Pause
+  const t0 = Date.now();
+  imgStatus({ state: 'prepare', model: m.label, prompt, width: tw, height: th, hires, started: t0, step: 0, steps: 0, pass: 1, images: null, error: null, preview: null });
+  // Grafikspeicher: das Bildmodell braucht ~8-12 GB. Reicht der freie Speicher nicht, macht Strata kurz Pause
   let paused = false;
   if (strataState.up) {
     const v = IS_LINUX ? linuxVram() : null;
-    if (!v || v.free < m.vram) { log('Bild: Strata pausiert fuer das Bild'); await strataStop(() => { }); paused = true; }
+    if (!v || v.free < m.vram) { log('Bild: Strata pausiert fuer das Bild'); imgStatus({ state: 'pausing' }); await strataStop(() => { }); paused = true; strataPausedForImage = true; }
   }
   const now = new Date(), pad = (x) => String(x).padStart(2, '0');
   const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -1246,29 +1266,43 @@ async function generateImageNow(b) {
   const slug = prompt.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'bild';
   const base = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${slug}-${seed}`;
   const out = path.join(dir, n > 1 ? base + '-%d.png' : base + '.png');
+  const previewFile = path.join(P.temp, 'bild-vorschau.png'); try { fs.rmSync(previewFile, { force: true }); } catch { }
   const fp = {}; for (const [k, f] of Object.entries(m.files)) fp[k] = imgPath(f);
   const neg = m.negative ? (String(b.negative || '').trim().slice(0, 1000) || NEG_DEFAULT) : '';
   const args = m.args(fp).concat(['-p', fullPrompt], neg ? ['-n', neg] : [], [
     '-W', String(w), '-H', String(h), '-s', String(seed), '-o', out,
+    '--preview', 'proj', '--preview-path', previewFile, '--preview-interval', '2'],
+    hires ? ['--hires', '--hires-width', String(tw), '--hires-height', String(th), '--hires-upscaler', 'Lanczos', '--hires-denoising-strength', '0.35', '--hires-steps', String(m.hiresSteps || 12)] : [], [
     '--diffusion-fa', '--offload-to-cpu', '--vae-tiling', '--vae-tile-overlap', '0.25'], n > 1 ? ['-b', String(n)] : []);
   const exe = sdExe();
   const env = Object.assign({}, ENV); if (!IS_WIN) env.LD_LIBRARY_PATH = [path.dirname(exe), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
-  const t0 = Date.now();
-  broadcast({ type: 'image', state: 'start', prompt, model: m.label });
-  const r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 30 * 60000 });
+  imgStatus({ state: 'loading' });
+  // Fortschritt aus der Ausgabe von sd-cli lesen ("12/30 - 1.2s/it"); faengt die Zaehlung neu an, laeuft der 2K-Durchgang
+  let lastStep = 0, pass = 1, lastSent = 0;
+  const onData = (chunk) => {
+    const all = [...chunk.matchAll(/(\d+)\/(\d+)\s*-\s*[\d.]+\s*(?:s\/it|it\/s)/g)]; if (!all.length) { if (/decod/i.test(chunk) && lastStep) imgStatus({ state: 'decoding' }); return; }
+    const mm = all[all.length - 1]; const st = parseInt(mm[1], 10), tot = parseInt(mm[2], 10);
+    if (st < lastStep && hires) pass = 2;
+    lastStep = st;
+    if (Date.now() - lastSent > 400 || st === tot) { lastSent = Date.now(); imgStatus({ state: pass === 2 ? 'upscaling' : 'sampling', step: st, steps: tot, pass, preview: exists(previewFile) ? '/api/images/preview?t=' + Date.now() : null }); }
+  };
+  let r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 30 * 60000, onData });
+  if (r.code !== 0 && /preview/i.test(r.out) && !exists(out.replace('%d', '0'))) {          // aeltere/andere Bauart kennt die Vorschau nicht
+    const i = args.indexOf('--preview'); args.splice(i, 6); r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 30 * 60000, onData });
+  }
   const secs = Math.round((Date.now() - t0) / 1000);
-  if (paused) ensureStrataModel(settings.family, settings.model).catch((e) => log('Strata nach Bild: ' + e.message));   // im Hintergrund wieder hochfahren
+  if (paused) ensureStrataModel(settings.family, settings.model).catch((e) => log('Strata nach Bild: ' + e.message)).finally(() => { strataPausedForImage = false; });   // im Hintergrund wieder hochfahren
   const files = n > 1 ? Array.from({ length: n }, (_, i) => out.replace('%d', String(i))).filter(exists) : [out].filter(exists);
   if (!files.length) {
     const tail = r.out.trim().split(/\r?\n/).slice(-6).join(' | ');
     const hint = /vulkan|vk_|VkResult|no.*device/i.test(r.out) ? (IS_LINUX ? ' Vulkan-Treiber fehlt? CachyOS: sudo pacman -S vulkan-radeon' : ' Grafiktreiber aktuell?') : '';
-    broadcast({ type: 'image', state: 'error' });
+    imgStatus({ state: 'error', error: tail.slice(0, 300) });
     throw new Error('Das Bild konnte nicht erzeugt werden: ' + tail + hint);
   }
-  const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.port}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
-  broadcast({ type: 'image', state: 'done', images });
+  const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.chatPort}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
+  imgStatus({ state: 'done', images: images.map((x) => ({ url: x.url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '') })), seconds: secs });
   log(`Bild fertig in ${secs} s: ${files.join(', ')}`);
-  return { ok: true, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: w, height: h, seconds: secs, images, pausedStrata: paused };
+  return { ok: true, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: secs, images, pausedStrata: paused };
 }
 function recentImages(limit = 60) {
   const out = [];
@@ -1553,7 +1587,7 @@ async function strataProxy(req, res, url) {
     res.writeHead(r.statusCode, h); r.pipe(res);
   });
   up.on('error', (e) => { if (!res.headersSent) send(res, 502, { error: { message: 'Strata nicht erreichbar: ' + e.message, type: 'strata_unavailable' } }); else res.end(); });
-  req.on('close', () => { if (!res.writableEnded) up.destroy(); });
+  res.on('close', () => { if (!res.writableEnded) up.destroy(); });
   up.end(raw);
 }
 
@@ -1741,6 +1775,7 @@ async function tick() {
   strataState = s && r.status === 200 ? Object.assign({ up: true }, s) : { up: false, busy: false, auth: !!(r && r.status === 401) };
   strataState.starting = !!runningJob('Strata starten') || !!runningJob('Modell');
   strataState.stopping = !!runningJob('Strata beenden');
+  strataState.pausedForImage = strataPausedForImage;
   broadcast({ type: 'strata', s: strataState });
 }
 setInterval(() => { tick().catch(() => { }); }, 250);
@@ -1754,7 +1789,7 @@ const jobStart = (title, fn) => ({ job: startJob(title, fn).id });
 
 const routes = {
   'GET /api/ping': async () => ({ ok: true, app: 'strata-suite', version: VERSION }),
-  'GET /api/info': async () => ({ root: ROOT, version: VERSION, os: OS_NAME, settings: Object.assign({}, settings, { civitaiKey: settings.civitaiKey ? '***' : undefined }), tools: TOOLS.has, opencodeUrl: `http://127.0.0.1:${settings.opencodePort}`, strataUrl: `http://127.0.0.1:${settings.strataPort}`, ocUp: ocReady }),
+  'GET /api/info': async () => ({ root: ROOT, version: VERSION, os: OS_NAME, settings: Object.assign({}, settings, { civitaiKey: settings.civitaiKey ? '***' : undefined }), chatLabel: settings.family && settings.model ? chatModelLabel(settings.family, settings.model).replace(/ \(Strata, local\)$/, '') : null, tools: TOOLS.has, opencodeUrl: `http://127.0.0.1:${settings.opencodePort}`, strataUrl: `http://127.0.0.1:${settings.strataPort}`, ocUp: ocReady }),
   'GET /api/jobs': async () => [...jobs.values()].slice(-25).map(jobView),
   // Einrichtung
   'GET /api/setup': async () => ({ steps: setupState(), running: !!runningJob('Einrichtung'), setupDone: settings.setupDone, wizardDone: settings.wizardDone, gh: await ghWho().catch(() => null), ghLogin, model: settings.model ? settings.family + ' ' + settings.model : null }),
@@ -1799,7 +1834,7 @@ const routes = {
       if (!c.json || !c.json.id) throw new Error('Sitzung konnte nicht angelegt werden: ' + (c.text || c.error || ''));
       sid = c.json.id; directory = c.json.directory || dir;
     } else { const g = await ocRequest('GET', `/session/${encodeURIComponent(sid)}${qs}`); if (g.json && g.json.directory) directory = g.json.directory; }
-    return { url: `http://127.0.0.1:${settings.opencodePort}/${b64url(directory)}/session/${sid}`, session: sid, directory };
+    return { url: `http://127.0.0.1:${settings.chatPort}/${b64url(directory)}/session/${sid}`, session: sid, directory };
   },
   'POST /api/projects/sessions': async (b) => {
     if (!ocReady) return [];
@@ -1953,7 +1988,7 @@ const routes = {
   },
   'GET /api/update/check': async (q) => { try { return await checkUpdate(q.force === '1'); } catch (e) { return { current: VERSION, available: false, error: 'Update-Pruefung fehlgeschlagen: ' + e.message }; } },
   'POST /api/update/self': async () => { if (!IS_WIN && !IS_LINUX) throw new Error('Nur unter Windows und Linux'); return jobStart('Strata Suite aktualisieren', selfUpdate); },
-  'GET /api/images': async () => Object.assign(imageState(), { style: IMG_STYLES[settings.imageStyle] ? settings.imageStyle : 'chatgpt', styles: Object.entries(IMG_STYLES).map(([id, v]) => ({ id, label: v.label })), recent: recentImages(), quants: Object.keys(QWEN_Q).map((q) => ({ q, gb: Math.round(QWEN_Q[q][2] / 1e8) / 10 })), kinds: Object.entries(CUSTOM_KINDS).map(([id, v]) => ({ id, label: v.label })) }),
+  'GET /api/images': async () => Object.assign(imageState(), { quality: settings.imageQuality || '2k', style: IMG_STYLES[settings.imageStyle] ? settings.imageStyle : 'chatgpt', styles: Object.entries(IMG_STYLES).map(([id, v]) => ({ id, label: v.label })), recent: recentImages(), quants: Object.keys(QWEN_Q).map((q) => ({ q, gb: Math.round(QWEN_Q[q][2] / 1e8) / 10 })), kinds: Object.entries(CUSTOM_KINDS).map(([id, v]) => ({ id, label: v.label })) }),
   'POST /api/images/style': async (b) => { if (!IMG_STYLES[b.style]) throw new Error('Unbekannter Stil'); settings.imageStyle = b.style; saveSettings(); return { ok: true }; },
   'POST /api/images/install': async (b) => {
     if (b.quant && QWEN_Q[b.quant]) { settings.imageQuant = b.quant; saveSettings(); }
@@ -1966,6 +2001,8 @@ const routes = {
   'POST /api/images/civitai-key': async (b) => { const k = String(b.key || '').trim(); if (k) settings.civitaiKey = k; else delete settings.civitaiKey; saveSettings(); return { ok: true, set: !!k }; },
   'POST /api/images/chat': async (b) => { imagesToChat(!!b.on); if (b.on) { ensureImageRules(); if (!(settings.skillPkgs || {})['bild-prompts']) await installSkillPkg('bild-prompts', { inline: 'bild-prompts' }, () => { }, 'Bild-Prompts wie ChatGPT'); } return jobStart('Bilder im Chat ' + (b.on ? 'an' : 'aus'), async (say) => { if (oc) await ocRestart(say); }); },
   'POST /api/images/generate': async (b) => generateImage(b),
+  'GET /api/images/status': async () => Object.assign({}, imgState, { strataPaused: strataPausedForImage }),
+  'POST /api/images/quality': async (b) => { if (!['2k', 'normal'].includes(b.quality)) throw new Error('Unbekannte Qualitaet'); settings.imageQuality = b.quality; saveSettings(); return { ok: true }; },
   'POST /api/images/open': async () => { fs.mkdirSync(P.pictures, { recursive: true }); openFolder(P.pictures); return { ok: true }; },
   'GET /api/gpu': async () => ({ os: OS_NAME, vram: IS_LINUX ? linuxVram() : null, processes: IS_LINUX ? vramByProcess() : [], exact: IS_LINUX ? vramByProcess().exact !== false : true, strata: IS_LINUX ? strataVramMib() : null, reserve: settings.vramReserveMib, budget: settings.vramBudgetMib }),
   'POST /api/gpu': async (b) => {
@@ -2003,11 +2040,15 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => clients.delete(res));
     return;
   }
-  const h = routes[req.method + ' ' + url.pathname];
+  const h = url.pathname === '/api/images/preview' ? null : routes[req.method + ' ' + url.pathname];
   if (h) {
     try { send(res, 200, await h(req.method === 'POST' ? await body(req) : Object.fromEntries(url.searchParams))); }
     catch (e) { log('Fehler', url.pathname, e && e.stack || e); send(res, 400, { error: String(e && e.message || e) }); }
     return;
+  }
+  if (url.pathname === '/api/images/preview') {
+    const f = path.join(P.temp, 'bild-vorschau.png'); if (!exists(f)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return fs.createReadStream(f).pipe(res);
   }
   if (url.pathname.startsWith('/bilder/')) {   // erzeugte Bilder (fuer den Chat und die Galerie)
     const f = path.join(P.pictures, path.normalize(decodeURIComponent(url.pathname.slice(8))).replace(/^([\\/]|\.\.)+/, ''));
@@ -2022,6 +2063,47 @@ const server = http.createServer(async (req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 server.on('error', (e) => { log('Server-Fehler:', e.message); process.exit(1); });
+
+// ------------------------------------------------------------------ Chat-Vermittler
+// Die Chat-Oberflaeche (OpenCode) erlaubt Bilder nur von ihrer eigenen Adresse. Darum laeuft der Chat ueber diesen
+// kleinen Vermittler: alles geht 1:1 an OpenCode weiter, nur /bilder/... liefert die Suite selbst - so erscheinen
+// erzeugte Bilder direkt im Chat.
+function serveImage(url, res) {
+  const f = path.join(P.pictures, path.normalize(decodeURIComponent(url.pathname.slice(8))).replace(/^([\\/]|\.\.)+/, ''));
+  if (!f.startsWith(P.pictures + path.sep) || !f.endsWith('.png') || !exists(f)) { res.writeHead(404); return res.end('Nicht gefunden'); }
+  res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=86400' });
+  fs.createReadStream(f).pipe(res);
+}
+const chatProxy = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (req.method === 'GET' && url.pathname.startsWith('/bilder/')) return serveImage(url, res);
+  const headers = Object.assign({}, req.headers, { host: `127.0.0.1:${settings.opencodePort}` });
+  if (headers.origin) headers.origin = `http://127.0.0.1:${settings.opencodePort}`;
+  if (headers.referer) headers.referer = headers.referer.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${settings.opencodePort}`);
+  const up = http.request({ host: '127.0.0.1', port: settings.opencodePort, path: req.url, method: req.method, headers }, (r) => {
+    const h = Object.assign({}, r.headers);
+    if (h.location) h.location = h.location.replace(`127.0.0.1:${settings.opencodePort}`, `127.0.0.1:${settings.chatPort}`);
+    res.writeHead(r.statusCode, h); r.pipe(res);
+  });
+  up.on('error', (e) => { log('Chat-Vermittler: ' + e.message); if (!res.headersSent) { res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }); } res.end('Der Agent ist gerade nicht erreichbar.'); });
+  req.pipe(up);
+  res.on('close', () => { if (!res.writableEnded) up.destroy(); });
+});
+chatProxy.on('upgrade', (req, sock, head) => {                      // WebSocket (z. B. Terminal im Chat)
+  const up = net.connect(settings.opencodePort, '127.0.0.1', () => {
+    const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
+    for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      const k = req.rawHeaders[i]; let v = req.rawHeaders[i + 1];
+      if (/^host$/i.test(k)) v = `127.0.0.1:${settings.opencodePort}`; if (/^origin$/i.test(k)) v = `http://127.0.0.1:${settings.opencodePort}`;
+      lines.push(`${k}: ${v}`);
+    }
+    up.write(lines.join('\r\n') + '\r\n\r\n'); if (head && head.length) up.write(head);
+    up.pipe(sock); sock.pipe(up);
+  });
+  up.on('error', () => sock.destroy()); sock.on('error', () => up.destroy());
+});
+chatProxy.on('error', (e) => log('Chat-Vermittler: ' + e.message + ' (Port ' + settings.chatPort + ')'));
+chatProxy.listen(settings.chatPort, '127.0.0.1');
 server.listen(settings.port, '127.0.0.1', async () => {
   // Reste alter Update-Setups wegraeumen
   try { for (const f of fs.readdirSync(P.temp)) if (/setup.*\.exe$|linux.*\.tar\.gz$|^strata-suite-update\.sh$/i.test(f)) { try { fs.unlinkSync(path.join(P.temp, f)); } catch { } } } catch { }
@@ -2030,6 +2112,11 @@ server.listen(settings.port, '127.0.0.1', async () => {
   try {
     if (!settings.chatModels) await refreshChatModels();
     applyOcConfig(); ensureSkillRules(); if (imageState().inChat) ensureImageRules();
+    // mitgelieferte Skills nach einem Update auffrischen (sonst bleibt die alte Anleitung liegen)
+    for (const pkg of Object.values(settings.skillPkgs || {})) if (pkg.inline) {
+      const from = path.join(HERE, 'skills', pkg.inline, 'SKILL.md');
+      for (const base of [P.skills, P.skillsOff]) { const dst = path.join(base, pkg.inline, 'SKILL.md'); try { if (exists(dst) && exists(from) && fs.readFileSync(dst, 'utf8') !== fs.readFileSync(from, 'utf8')) fs.copyFileSync(from, dst); } catch { } }
+    }
   } catch (e) { log('Konnte Agenten-Einstellungen nicht anpassen: ' + e.message); }
   if (TOOLS.has.opencode) startJob('Agent starten', ocStart);
   if (TOOLS.has.strata) readStrataKey().catch(() => { });

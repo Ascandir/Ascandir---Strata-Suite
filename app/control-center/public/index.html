@@ -94,6 +94,14 @@
         <button class="btn small ghost" id="btnExplorer" disabled title="Projektordner öffnen">📁</button>
         <button class="btn small ghost" id="btnPopout" disabled title="Chat in eigenem Tab öffnen">↗</button>
       </div>
+      <div class="activity" id="activity" hidden>
+        <div class="act-item" id="actStrata"><span class="act-dot"></span><span class="act-text"></span></div>
+        <div class="act-item act-img" id="actImg" hidden>
+          <img class="act-thumb" id="actThumb" alt="" hidden>
+          <div class="act-body"><div class="act-text"></div><div class="act-bar"><i></i></div></div>
+          <button class="btn small ghost" id="actImgClose" title="Ausblenden">✕</button>
+        </div>
+      </div>
       <div class="strata-warn" id="strataWarn" hidden>⚠ Strata ist aus – es startet automatisch, sobald du im Chat eine Nachricht schickst (1–3 Min.). <button class="btn small start-mini" id="btnWarnStart">▶ Strata starten</button></div>
       <div class="chat-frame">
         <div class="placeholder" id="chatPlaceholder">
@@ -184,6 +192,7 @@
         <div id="imgInstall" hidden></div>
         <div id="imgReady" hidden>
           <label>Bildstil (Standard)<select id="imgStyle"></select></label>
+          <label>Bildgröße (Standard)<select id="imgQuality"><option value="2k">2K – längste Seite 2048 Pixel (Standard)</option><option value="normal">Normal – 1 Megapixel, etwa doppelt so schnell</option></select></label>
           <div class="radio-row" id="imgQuantRow" hidden></div>
           <label class="toggle-row"><input type="checkbox" id="imgChat"> <span><b>Bilder im Chat</b> – der Agent darf Bilder erzeugen</span></label>
           <div class="search-row"><input class="search" id="imgPrompt" placeholder="Schnelltest auf Englisch, z. B. a dwarf blacksmith in his forge, fantasy illustration">
@@ -294,6 +303,7 @@
   <div><img src="icon.svg" alt=""><h2 id="sdTitle">Fahre herunter …</h2><p id="sdStep"></p></div>
 </div>
 
+<div class="lightbox" id="lightbox" hidden><img alt=""><div class="lb-bar"><button class="btn small" id="lbFolder">📁 Ordner</button><button class="btn small" id="lbClose">✕ Schließen</button></div></div>
 <script src="app.js"></script>
 </body>
 </html>
