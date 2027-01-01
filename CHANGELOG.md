@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.0
+- **Neues Bildmodell FLUX.2 Klein 9B** (~19 GB): das aktuelle Modell der FLUX-Macher und bei der Genauigkeit klar vorne – hält sich an Anzahl, Farben, Anordnung und „wer trägt was“. Sehr schnell (4 Schritte), Textverständnis (Qwen3 8B) im Arbeitsspeicher. Kann auch selbst mit Referenzbildern arbeiten (gleiche Figur, Bild anpassen), ohne auf Qwen-Image-Edit umzuschalten. Lizenz: nur nicht-kommerziell; Nacktheit wurde beim Training herausgefiltert
+- Skill „Bild-Prompts“ kennt Klein 9B und wann es die beste Wahl ist
+
 ## 1.20.0
 - **Neu: Server-Modus** für einen eigenen KI-Rechner ohne Desktop (Ubuntu Server). Ein Befehl installiert alles als Systemdienst, bedient wird im Browser vom eigenen PC aus, geschützt mit Passwort. Anleitung im README
 - **Strata beendet sich im Server-Modus nach 10 Minuten ohne Arbeit** (einstellbar) und startet bei der nächsten Nachricht von selbst wieder – auch wenn sie von SillyTavern oder Foundry kommt

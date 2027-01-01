@@ -1084,6 +1084,16 @@ const IMG_MODELS = {
       '--cfg-scale', '2.5', '--sampling-method', 'euler', '--flow-shift', '3', '--steps', '30'],
     negative: false, prompts: 'anweisung',
   },
+  klein9b: {
+    label: 'FLUX.2 Klein 9B', uncensored: false, license: 'FLUX Non-Commercial (privat ok, nicht kommerziell)', refCapable: true,
+    info: 'Hält sich sehr genau an die Beschreibung (Aufbau, Anzahl, Farben, wer was wo trägt) – das neueste Modell von den FLUX-Machern. Sehr schnell (4 Schritte) und kann auch mit Referenzbildern arbeiten (gleiche Figur, Bild anpassen). Nacktheit wurde beim Training herausgefiltert.',
+    speed: 'schnell', vram: 11000, family: 'flux2',
+    files: { diffusion: ['flux2-klein-9b', 'flux-2-klein-9b-Q8_0.gguf', 9978284192, null, hf('leejet/FLUX.2-klein-9B-GGUF', 'flux-2-klein-9b-Q8_0.gguf')],
+      llm: ['flux2-klein-9b', 'Qwen3-8B-Q8_0.gguf', 8709519168, null, hf('unsloth/Qwen3-8B-GGUF', 'Qwen3-8B-Q8_0.gguf')],
+      vae: ['flux2-klein-9b', 'flux2-vae.safetensors', 336211292, null, hf('Comfy-Org/flux2-klein-9B', 'split_files/vae/flux2-vae.safetensors')] },
+    args: (f) => ['--diffusion-model', f.diffusion, '--vae', f.vae, '--llm', f.llm, '--backend', 'te=cpu', '--cfg-scale', '1.0', '--steps', '4', '--sampling-method', 'euler'],
+    negative: false, prompts: 'natürlich', hiresSteps: 4,
+  },
   fastwan: {
     label: 'Wan 2.2 Fast (Video)', uncensored: true, license: 'Apache 2.0 (frei, auch kommerziell)', video: true,
     info: 'Macht aus einem Bild (oder nur aus Text) ein kurzes Video mit Bewegung, 2–7 Sekunden, dazu auf Wunsch ein GIF. Wan 2.2 TI2V 5B in der schnellen 3-Schritte-Fassung (FastWan). Etwa 3–10 Minuten pro Video.',
@@ -1559,8 +1569,8 @@ async function generateImageNow(b) {
   if (b.character && !ch) throw new Error(`Charakter "${b.character}" ist nicht gespeichert. Gespeichert: ${characters().map((c) => c.name).join(', ') || 'keiner'}`);
   let refs = await resolveRefs(b.refs);
   let switched = null;
-  if (ch && charImages(ch).length && (refs.length || (imgModel('qwenedit') && modelReady(imgModel('qwenedit')) && !b.model))) refs = [...new Set(refs.concat(charImages(ch)))].slice(0, 3);
-  if (refs.length && !m.edit) {
+  if (ch && charImages(ch).length && (refs.length || m.refCapable || (imgModel('qwenedit') && modelReady(imgModel('qwenedit')) && !b.model))) refs = [...new Set(refs.concat(charImages(ch)))].slice(0, 3);
+  if (refs.length && !m.edit && !m.refCapable) {
     const ed = imgModel('qwenedit');
     if (!ed || !modelReady(ed)) throw new Error('Für Referenzbilder (gleiches Gesicht, gleiche Figur) braucht es das Bildmodell Qwen-Image-Edit 2511 – Tim kann es unter Modelle → Bildgenerator installieren.');
     switched = m.label; m = ed;
