@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.21.1
+- **Fix: Strata und Bildmodell gleichzeitig im Grafikspeicher.** Bei mehreren Bildern hintereinander (z. B. vorne/links/rechts/hinten) hat die Suite Strata nach jedem Bild wieder gestartet – während das nächste Bild schon lief. Jetzt:
+  - Strata startet erst wieder, wenn **kein** Bild/Video mehr wartet (4 Bilder = 1× Pause, 1× Neustart)
+  - Startet Strata gerade noch, wartet das nächste Bild ab und pausiert Strata dann, statt beide Modelle zu laden
+  - Anfragen aus dem Chat starten Strata nicht, solange Bilder/Videos laufen
+- Skill „Bild-Prompts“: mehrere Bilder (Ansichten, Varianten) schickt der Agent gleichzeitig in einer Antwort ab – das spart die Neustarts dazwischen
+- Wartezeit für das Bild-Werkzeug auf 60 Minuten erhöht (für mehrere Bilder in der Warteschlange)
+
 ## 1.21.0
 - **Neues Bildmodell FLUX.2 Klein 9B** (~19 GB): das aktuelle Modell der FLUX-Macher und bei der Genauigkeit klar vorne – hält sich an Anzahl, Farben, Anordnung und „wer trägt was“. Sehr schnell (4 Schritte), Textverständnis (Qwen3 8B) im Arbeitsspeicher. Kann auch selbst mit Referenzbildern arbeiten (gleiche Figur, Bild anpassen), ohne auf Qwen-Image-Edit umzuschalten. Lizenz: nur nicht-kommerziell; Nacktheit wurde beim Training herausgefiltert
 - Skill „Bild-Prompts“ kennt Klein 9B und wann es die beste Wahl ist

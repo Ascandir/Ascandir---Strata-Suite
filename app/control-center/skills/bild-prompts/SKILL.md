@@ -63,6 +63,10 @@ Für Karten: `top-down view`, klare Wege und Räume, `format` quer.
 - Nenn darunter in einem Satz auf Deutsch, was zu sehen ist, und biete eine Änderung an.
 - Merk dir **seed** und **Beschreibung** jedes Bildes.
 
+## Mehrere Bilder auf einmal (Ansichten, Varianten)
+Will Tim mehrere Bilder (z. B. eine Figur von vorne, links, rechts und hinten, oder 3 Varianten): **ruf `bild_erzeugen` für alle Bilder in EINER Antwort gleichzeitig auf** (mehrere Werkzeug-Aufrufe in derselben Nachricht), nicht nacheinander mit Warten dazwischen. Dann macht Strata nur einmal Pause, die Suite malt alle Bilder hintereinander und Strata startet danach einmal wieder – nacheinander aufgerufen kostet jedes Bild einen kompletten Neustart von Strata.
+- Ansichten derselben Figur: in jedem prompt dieselbe Beschreibung, nur die Ansicht ändern ("front view", "left side profile view", "right side profile view", "back view, seen from behind"), gleicher `seed`, gleiches `modell`; ist die Figur als Charakter gespeichert, `charakter` setzen.
+
 ## Videos und GIFs
 Will Tim ein Bild „lebendig machen“, animieren, ein GIF oder ein kurzes Video: **`video_erzeugen`** (Modell Wan 2.2 Fast, muss installiert sein).
 - `bild`: meist `"letztes"` oder `"anhang"` – das Bild ist das erste Bild des Videos. Ohne `bild` entsteht das Video nur aus Text.

@@ -1334,7 +1334,7 @@ function imagesToChat(on) {
     environment: { SUITE_URL: `http://127.0.0.1:${settings.port}` } };
   else delete servers.bilder;
   // ein Bild kann ein paar Minuten dauern (Strata pausieren + Bild): Werkzeug-Wartezeit hochsetzen (gilt fuer alle Plugins)
-  if (on) cfg.experimental = Object.assign({}, cfg.experimental, { mcp_timeout: Math.max(1800000, (cfg.experimental || {}).mcp_timeout || 0) });
+  if (on) cfg.experimental = Object.assign({}, cfg.experimental, { mcp_timeout: Math.max(3600000, (cfg.experimental || {}).mcp_timeout || 0) });
   writeJson(P.ocJson, cfg);
 }
 const IMG_RULES_MARK = '<!-- strata-suite:bilder -->';
@@ -1358,10 +1358,31 @@ ${IMG_RULES_MARK}-ende
   } catch (e) { log('Bild-Regeln: ' + e.message); }
 }
 let imgQueue = Promise.resolve();
-let imgWaiting = 0;
+let imgWaiting = 0, strataResumeNeeded = false, strataResuming = null;
+// Strata fuer Bilder/Videos pausieren - auch wenn es gerade erst startet (sonst liegen beide Modelle im Grafikspeicher)
+async function pauseStrataFor(m) {
+  if (strataResuming) { try { await strataResuming; } catch { } }
+  for (let i = 0; i < 600 && (runningJob('Strata starten') || runningJob('Modell: ') || runningJob('Strata beenden')); i++) await new Promise((r) => setTimeout(r, 500));
+  await refreshStrataState().catch(() => { });
+  if (!strataState.up) return false;
+  const v = IS_LINUX ? linuxVram() : null;
+  if (v && v.free >= m.vram) return false;
+  log('Bild: Strata pausiert fuer Bild/Video'); imgStatus({ state: 'pausing' });
+  await strataStop(() => { }); strataPausedForImage = true; strataResumeNeeded = true;
+  return true;
+}
+// erst wenn KEIN Bild/Video mehr wartet, Strata wieder hochfahren (4 Bilder hintereinander = 1x Pause statt 4x)
+function resumeStrataWhenIdle() {
+  setTimeout(() => {
+    if (imgWaiting > 0 || !strataResumeNeeded || strataResuming) return;
+    strataResumeNeeded = false; log('Bilder fertig - Strata startet wieder');
+    strataResuming = ensureStrataModel(settings.family, settings.model).catch((e) => log('Strata nach Bild: ' + e.message))
+      .finally(() => { strataPausedForImage = false; strataResuming = null; });
+  }, 1500);
+}
 function generateImage(b) {
   imgWaiting++; if (imgState.state !== 'idle' && !/done|error/.test(imgState.state)) broadcast({ type: 'image', s: Object.assign({}, imgState, { queued: imgWaiting - 1 }) });
-  const job = imgQueue.then(() => generateImageNow(b)).catch((e) => { if (imgState.state !== 'error') imgStatus({ state: 'error', error: e.message, started: imgState.started || Date.now() }); throw e; }).finally(() => { imgWaiting--; });
+  const job = imgQueue.then(() => generateImageNow(b)).catch((e) => { if (imgState.state !== 'error') imgStatus({ state: 'error', error: e.message, started: imgState.started || Date.now() }); throw e; }).finally(() => { imgWaiting--; resumeStrataWhenIdle(); });
   imgQueue = job.catch(() => { });
   return job;
 }
@@ -1381,7 +1402,7 @@ async function ensureFfmpeg(say) {
 }
 function generateVideo(b) {
   imgWaiting++;
-  const job = imgQueue.then(() => generateVideoNow(b)).catch((e) => { if (imgState.state !== 'error') imgStatus({ state: 'error', error: e.message, started: imgState.started || Date.now() }); throw e; }).finally(() => { imgWaiting--; });
+  const job = imgQueue.then(() => generateVideoNow(b)).catch((e) => { if (imgState.state !== 'error') imgStatus({ state: 'error', error: e.message, started: imgState.started || Date.now() }); throw e; }).finally(() => { imgWaiting--; resumeStrataWhenIdle(); });
   imgQueue = job.catch(() => { });
   return job;
 }
@@ -1402,8 +1423,7 @@ async function generateVideoNow(b) {
   const seed = Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : Math.floor(Math.random() * 2147483647);
   const t0 = Date.now();
   imgStatus({ state: 'prepare', video: true, model: m.label, prompt, width: w, height: h, hires: false, started: t0, step: 0, steps: 0, pass: 1, images: null, error: null, preview: init ? '/bilder/' + path.relative(P.pictures, init).split(path.sep).map(encodeURIComponent).join('/') : null });
-  let paused = false;
-  if (strataState.up) { const v = IS_LINUX ? linuxVram() : null; if (!v || v.free < m.vram) { imgStatus({ state: 'pausing' }); await strataStop(() => { }); paused = true; strataPausedForImage = true; } }
+  const paused = await pauseStrataFor(m);
   const now = new Date(), pad = (x) => String(x).padStart(2, '0');
   const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   const dir = path.join(P.pictures, day); fs.mkdirSync(dir, { recursive: true });
@@ -1424,7 +1444,6 @@ async function generateVideoNow(b) {
   };
   let r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 60 * 60000, onData });
   if (r.code !== 0 && !exists(avi) && /flash/i.test(r.out)) { const i = args.indexOf('--flash-attn'); args.splice(i, 2); r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 60 * 60000, onData }); }
-  if (paused) ensureStrataModel(settings.family, settings.model).catch((e) => log('Strata nach Video: ' + e.message)).finally(() => { strataPausedForImage = false; });
   if (!exists(avi)) {
     const tail = r.out.trim().split(/\r?\n/).slice(-6).join(' | ');
     imgStatus({ state: 'error', error: tail.slice(0, 300) });
@@ -1615,11 +1634,7 @@ async function generateImageNow(b) {
   const t0 = Date.now();
   imgStatus({ state: 'prepare', edit: !!init, model: m.label, prompt, width: tw, height: th, hires: hires || upscale, started: t0, step: 0, steps: 0, pass: 1, images: null, error: null, preview: null });
   // Grafikspeicher: das Bildmodell braucht ~8-12 GB. Reicht der freie Speicher nicht, macht Strata kurz Pause
-  let paused = false;
-  if (strataState.up) {
-    const v = IS_LINUX ? linuxVram() : null;
-    if (!v || v.free < m.vram) { log('Bild: Strata pausiert fuer das Bild'); imgStatus({ state: 'pausing' }); await strataStop(() => { }); paused = true; strataPausedForImage = true; }
-  }
+  const paused = await pauseStrataFor(m);
   const now = new Date(), pad = (x) => String(x).padStart(2, '0');
   const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   const dir = path.join(P.pictures, day); fs.mkdirSync(dir, { recursive: true });
@@ -1657,7 +1672,6 @@ async function generateImageNow(b) {
     const i = args.indexOf('--preview'); args.splice(i, 6); r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 30 * 60000, onData });
   }
   const secs = Math.round((Date.now() - t0) / 1000);
-  if (paused) ensureStrataModel(settings.family, settings.model).catch((e) => log('Strata nach Bild: ' + e.message)).finally(() => { strataPausedForImage = false; });   // im Hintergrund wieder hochfahren
   const files = n > 1 ? Array.from({ length: n }, (_, i) => out.replace('%d', String(i))).filter(exists) : [out].filter(exists);
   if (!files.length) {
     const tail = r.out.trim().split(/\r?\n/).slice(-6).join(' | ');
@@ -1928,7 +1942,9 @@ async function useModel(family, model, say) {
 }
 // Fuer den Vermittler: sorgt dafuer, dass Strata mit genau diesem Modell laeuft (wartet auf laufende Wechsel)
 let switching = null;
-async function ensureStrataModel(family, model) {
+async function ensureStrataModel(family, model, fromChat) {
+  // laufen noch Bilder/Videos, erst danach starten (sonst liegen beide Modelle im Grafikspeicher)
+  if (fromChat) while (imgWaiting > 0) await new Promise((r) => setTimeout(r, 1000));
   for (let i = 0; i < 3; i++) {
     if (switching) { try { await switching; } catch { } continue; }
     // wird Strata gerade gestartet oder beendet (Knopf, Leerlauf), erst das Ende abwarten
@@ -1973,7 +1989,7 @@ async function strataProxy(req, res, url) {
         return send(res, 503, { error: { message: 'Strata ist aus - Titel wird spaeter vergeben', type: 'strata_unavailable' } });
       }
       if (wanted) {
-        try { await ensureStrataModel(wanted.family, wanted.model); }
+        try { await ensureStrataModel(wanted.family, wanted.model, true); }
         catch (e) { return send(res, 503, { error: { message: 'Strata konnte nicht gestartet werden: ' + e.message, type: 'strata_unavailable' } }); }
         if (settings.servedModelId) j.model = settings.servedModelId;
         raw = Buffer.from(JSON.stringify(j));
@@ -2173,6 +2189,10 @@ setInterval(() => runModelWatch().catch((e) => log('Modell-Waechter: ' + e.messa
 // ------------------------------------------------------------------ Live-Kanal
 const clients = new Set();
 function broadcast(obj) { const s = 'data: ' + JSON.stringify(obj) + '\n\n'; for (const c of clients) { try { c.write(s); } catch { } } }
+async function refreshStrataState() {
+  const r = await strataFetch('/status'); const st = r && r.json;
+  strataState = Object.assign({}, strataState, st && r.status === 200 ? Object.assign({ up: true }, st) : { up: false, busy: false });
+}
 async function tick() {
   if (clients.size === 0) return;
   const r = await strataFetch('/status');
