@@ -84,6 +84,7 @@
     [data-slot="session-turn-thinking"]{cursor:pointer}
     [data-slot="session-turn-thinking"]::after{content:"  ▸ Schritte ansehen";font-size:12px;opacity:.55;margin-left:6px}
     [data-slot="session-turn-thinking"]:hover::after{opacity:1}
+    .ss-cap{font-size:12px;opacity:.6;margin:2px 0 8px}
     .ss-think-btn{display:inline-flex;align-items:center;gap:4px;margin-top:6px;font-size:12px;opacity:.6;cursor:pointer;background:none;border:0;color:inherit;padding:2px 0}
     .ss-think-btn:hover{opacity:1}`;
   document.head.appendChild(css);
@@ -148,6 +149,24 @@
     });
   }
   setInterval(videoPlayers, 1500);
+  // unter jedes erzeugte Bild/Video: wie lange es gedauert hat, mit welchem Modell
+  const infoCache = new Map();
+  const dur = (t) => t >= 60 ? `${Math.floor(t / 60)} Min. ${t % 60} Sek.` : `${t} Sek.`;
+  function captions() {
+    document.querySelectorAll('img[src*="/bilder/"], video[src*="/bilder/"]').forEach((el) => {
+      if (el.closest('.ss-inline') || el.closest('#strata-suite-layer') || el.dataset.ssCap) return;
+      const src = el.getAttribute('src'); el.dataset.ssCap = '1';
+      const show = (i) => {
+        if (!i || !i.seconds) return;
+        const c = document.createElement('div'); c.className = 'ss-cap';
+        c.textContent = `⏱ ${dur(i.seconds)} · ${i.model || ''}${i.width ? ` · ${i.width}×${i.height}` : ''}${i.video ? ` · ${i.videoSeconds} s Video` : ''}`;
+        el.after(c);
+      };
+      if (infoCache.has(src)) return show(infoCache.get(src));
+      fetch('/__suite/media-info?u=' + encodeURIComponent(src)).then((r) => r.ok ? r.json() : null).then((i) => { infoCache.set(src, i); show(i); }).catch(() => { });
+    });
+  }
+  setInterval(captions, 1500);
   new MutationObserver(() => { if (img && (!inline || !inline.isConnected)) requestAnimationFrame(place); }).observe(document.documentElement, { childList: true, subtree: true });
 
   // ---------------------------------------------------------------- Bildmodell-Wahl neben der Modellauswahl unten

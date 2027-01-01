@@ -1427,6 +1427,7 @@ async function generateVideoNow(b) {
   const total = Math.round((Date.now() - t0) / 1000);
   imgStatus({ state: 'done', images: gif ? [{ url: rel(gif) }] : (init && init.startsWith(P.pictures) ? [{ url: rel(init) }] : null), video: rel(mp4), seconds: total });
   log(`Video fertig in ${total} s: ${mp4}`);
+  for (const f of [mp4, gif].filter(Boolean)) writeJson(f.replace(/\.(mp4|gif)$/i, '.json'), { seconds: total, model: m.label, width: w, height: h, seed, video: true, videoSeconds: Math.round((frames - 1) / 16 * 10) / 10, created: Date.now() });
   return { ok: true, model: m.label, prompt, seed, width: w, height: h, frames, seconds: total, videoSeconds: Math.round((frames - 1) / 16 * 10) / 10,
     video: { file: mp4, url: `http://127.0.0.1:${settings.chatPort}${rel(mp4)}` }, gif: gif ? { file: gif, url: `http://127.0.0.1:${settings.chatPort}${rel(gif)}` } : null, fromImage: init ? path.basename(init) : null };
 }
@@ -1651,6 +1652,7 @@ async function generateImageNow(b) {
   const total = Math.round((Date.now() - t0) / 1000);
   const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.chatPort}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
   imgStatus({ state: 'done', images: images.map((x) => ({ url: x.url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '') })), seconds: total });
+  for (const f of files) writeJson(f.replace(/\.png$/i, '.json'), { seconds: total, model: m.label, width: tw, height: th, seed, style: IMG_STYLES[style].label, edited: !!init, refs: refs.length, created: Date.now() });
   log(`Bild fertig in ${total} s: ${files.join(', ')}`);
   return { ok: true, refs: refs.map((r) => path.basename(r)), switchedFrom: switched, character: ch ? ch.name : null, loras: lo.used || [], edited: init ? path.basename(init) : null, strength: init ? strength : null, area: boxes, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: total, images, pausedStrata: paused };
 }
@@ -2513,6 +2515,13 @@ const chatProxy = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname.startsWith('/bilder/')) return serveImage(url, res, req);
   if (url.pathname === '/__suite/inject.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUBLIC, 'chat-inject.js')).pipe(res); }
   if (url.pathname === '/__suite/image-status') return send(res, 200, imgState);
+  if (url.pathname === '/__suite/media-info') {                     // Dauer & Modell zu einem Bild/Video im Chat
+    const u = url.searchParams.get('u') || ''; const mm = u.match(/\/bilder\/(.+)\.(png|jpe?g|gif|mp4)$/i);
+    if (!mm) return send(res, 404, {});
+    const f = path.join(P.pictures, path.normalize(decodeURIComponent(mm[1]) + '.json').replace(/^([\\/]|\.\.)+/, ''));
+    if (!f.startsWith(P.pictures + path.sep) || !exists(f)) return send(res, 404, {});
+    return send(res, 200, readJson(f, {}));
+  }
   if (url.pathname === '/__suite/image-models' && req.method === 'GET') { const st = imageState(); return send(res, 200, { active: st.model, models: st.models.filter((x) => x.installed && !x.edit).map((x) => ({ id: x.id, label: x.label, uncensored: x.uncensored, speed: x.speed, active: x.active })) }); }
   if (url.pathname === '/__suite/image-models' && req.method === 'POST') {
     let body = ''; req.on('data', (d) => { body += d; if (body.length > 10000) req.destroy(); });

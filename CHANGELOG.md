@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.19.2
+- **Dauer im Chat:** unter jedem erzeugten Bild und Video steht jetzt klein, wie lange es gedauert hat, mit welchem Modell und in welcher Größe (z. B. „⏱ 3 Min. 12 Sek. · Chroma1-HD · 1408×2048“). Der Agent nennt die Dauer außerdem in seiner Antwort
+- Dauer, Modell, Größe und Seed werden zu jedem Bild als kleine .json-Datei daneben gespeichert
+
 ## 1.19.1
 - **Fix: waagerechte Streifen in Bildern.** Die kamen vom zweiten Malschritt in 2K: Chroma und andere FLUX-Modelle sind auf ~1 Megapixel trainiert und bekommen darüber feine waagerechte Linien – mal mehr, mal weniger, je nach Bild. Jetzt wird immer in ~1 MP gemalt und danach mit einem **KI-Hochskalierer (RealESRGAN, ~64 MB, lädt beim ersten Mal)** sauber auf 2K gebracht. Das gilt auch beim Anpassen mit Vorlage
 - Wer lieber den alten Weg will (mehr neu gemalte Details, aber Streifen möglich): Modelle → Bildgenerator → „Weg zu 2K“ → „Mehr Details“

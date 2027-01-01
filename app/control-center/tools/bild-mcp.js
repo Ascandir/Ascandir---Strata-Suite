@@ -123,6 +123,7 @@ async function handle(m) {
     try {
       const r = await suiteReq('POST', '/api/videos/generate', { prompt: a.prompt, image: a.bild, seconds: a.dauer, gif: !!a.gif, format: a.format, seed: a.seed });
       const text = `Video fertig in ${r.seconds} s mit ${r.model} (${r.width}x${r.height}, ${r.videoSeconds} Sekunden, seed ${r.seed}${r.fromImage ? ', aus Bild ' + r.fromImage : ''}).\n`
+        + `Sag Tim kurz, wie lange es gedauert hat (${Math.floor(r.seconds / 60) ? Math.floor(r.seconds / 60) + ' Min. ' : ''}${r.seconds % 60} Sek.).\n`
         + `Zeig es Tim, indem du genau diese Zeilen unverändert in deine Antwort schreibst:\n[▶ Video ansehen](${r.video.url})\n${r.gif ? `![GIF](${r.gif.url})\n` : ''}\n`
         + `Gespeichert unter: ${r.video.file}${r.gif ? ', ' + r.gif.file : ''}`;
       return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } });
@@ -139,6 +140,7 @@ async function handle(m) {
       const r = await callSuite(a);
       const md = r.images.map((im, i) => `![${r.images.length > 1 ? 'Variante ' + (i + 1) : 'Bild'}](${im.url})`).join('\n');
       const text = `Bild fertig in ${r.seconds} s mit ${r.modelLabel}${r.switchedFrom ? ` (statt ${r.switchedFrom}, weil Referenzbilder benutzt wurden)` : ''}${r.character ? ` für Charakter ${r.character}` : ''}${r.edited ? ` (angepasst nach Vorlage, Stärke ${r.strength}${r.area ? ', nur Bereich ' + JSON.stringify(r.area) : ''})` : ''} (modell ${r.model}, ${r.width}x${r.height}, seed ${r.seed}, Stil: ${r.styleLabel}).\n`
+        + `Sag Tim in deiner Antwort kurz, wie lange es gedauert hat (${Math.floor(r.seconds / 60) ? Math.floor(r.seconds / 60) + ' Min. ' : ''}${r.seconds % 60} Sek.).\n`
         + `Zeig es Tim, indem du genau dieses Markdown unverändert in deine Antwort schreibst (nicht umschreiben, keine andere Adresse):\n${md}\n\n`
         + `Gespeichert unter: ${r.images.map((im) => im.file).join(', ')}\n`
         + `Zum Nachbessern: seed ${r.seed} und modell ${r.model} wiederverwenden und die Beschreibung anpassen. Verwendete Beschreibung: ${r.prompt}`;
