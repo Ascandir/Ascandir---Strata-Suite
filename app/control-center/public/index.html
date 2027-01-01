@@ -181,7 +181,7 @@
         <div class="img-models" id="imgModels"></div>
         <details class="img-custom">
           <summary>➕ Eigenes Modell per Link (Civitai oder Hugging Face)</summary>
-          <p class="muted">Geht für ganze Bildmodelle („Checkpoint“) vom Typ <b>SDXL, Pony, Illustrious</b> oder <b>SD 1.5</b> – also das meiste auf Civitai. Link zur Modellseite (civitai.com/models/…) oder bei Hugging Face direkt zur .safetensors-Datei einfügen. LoRAs und FLUX-Modelle gehen hier nicht.</p>
+          <p class="muted">Geht für ganze Bildmodelle („Checkpoint“) vom Typ <b>Chroma</b> (Varianten wie „Uncanny Photorealism“), <b>SDXL, Pony, Illustrious</b> oder <b>SD 1.5</b> – also das meiste auf Civitai. Link zur Modellseite (civitai.com/models/…) oder bei Hugging Face direkt zur .safetensors-Datei einfügen. LoRAs gehören in den Bereich darunter.</p>
           <div class="search-row"><input class="search" id="imgCustomUrl" placeholder="https://civitai.com/models/…"></div>
           <div class="search-row"><input class="search" id="imgCustomName" placeholder="Name (optional)"><select id="imgCustomKind"></select>
             <button class="btn primary" id="btnImgCustom">⬇ Hinzufügen &amp; laden</button></div>
@@ -189,10 +189,18 @@
             <button class="btn" id="btnCivitaiKey">Speichern</button></div>
           <small class="muted" id="civitaiKeyState"></small>
         </details>
+        <details class="img-custom" id="loraBox">
+          <summary>✨ LoRAs – Feinschliff für ein Bildmodell (z. B. mehr Realismus, mehr Details, ein Stil)</summary>
+          <p class="muted">Eine LoRA ist eine kleine Zusatzdatei, die einem Bildmodell etwas Bestimmtes beibringt. Auf Civitai findest du viele, z. B. „realism“ oder „detail“ für Chroma/FLUX. Link zur Seite der LoRA einfügen – sie gilt dann automatisch für jedes Bild mit dem passenden Modell. Stärke 0,5–1,0 ist meist gut.</p>
+          <div id="loraList"></div>
+          <div class="search-row"><input class="search" id="loraUrl" placeholder="https://civitai.com/models/… (LoRA)"><select id="loraFamily"></select>
+            <button class="btn primary" id="btnLoraAdd">⬇ Hinzufügen</button></div>
+        </details>
         <div id="imgInstall" hidden></div>
         <div id="imgReady" hidden>
           <label>Bildstil (Standard)<select id="imgStyle"></select></label>
           <label>Bildgröße (Standard)<select id="imgQuality"><option value="2k">2K – längste Seite 2048 Pixel (Standard)</option><option value="normal">Normal – 1 Megapixel, etwa doppelt so schnell</option></select></label>
+          <label id="chromaQRow">Chroma-Qualität<select id="chromaQuality"><option value="max">Maximal – feinste Details (res_2s, langsamer)</option><option value="standard">Standard – etwa doppelt so schnell</option></select></label>
           <div class="radio-row" id="imgQuantRow" hidden></div>
           <label class="toggle-row"><input type="checkbox" id="imgChat"> <span><b>Bilder im Chat</b> – der Agent darf Bilder erzeugen</span></label>
           <div class="search-row"><input class="search" id="imgPrompt" placeholder="Schnelltest auf Englisch, z. B. a dwarf blacksmith in his forge, fantasy illustration">

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.0
+- **Chroma auf maximale Detailtreue getrimmt:**
+  - Textverständnis (T5) jetzt in voller Genauigkeit (fp16 statt Q8) – Chroma versteht lange, gegliederte Beschreibungen genauer. Läuft im Arbeitsspeicher/Prozessor und spart dafür Grafikspeicher (einmalig ~9,8 GB Download, die alte kleinere Datei wird gelöscht)
+  - Einstellung wie von stable-diffusion.cpp für Chroma empfohlen (DiT-Maske aus)
+  - Neue **Chroma-Qualität „Maximal“** (Standard): Sampler res_2s mit Beta-Zeitplan – feinere Details und sauberere Strukturen, dafür langsamer. „Standard“ ist etwa doppelt so schnell
+- **LoRAs:** kleine Zusatzdateien von Civitai oder Hugging Face, die einem Bildmodell mehr Realismus, mehr Details oder einen Stil beibringen – per Link hinzufügen, an/aus schalten, Stärke einstellen. Sie gelten automatisch für jedes Bild mit dem passenden Modell, Stichwörter der LoRA werden mitgegeben
+- **Chroma-Varianten als eigenes Modell:** Fotorealismus-Feinabstimmungen von Chroma (z. B. „Uncanny Photorealism“) lassen sich jetzt per Link hinzufügen; sie nutzen Chromas Textverständnis und VAE mit
+
 ## 1.16.1
 - **ChatGPT-Bildstil nach ChatGPTs eigener Vorlage:** Der Agent schreibt Bildbeschreibungen jetzt so, wie ChatGPT es intern macht – lang (200–300 Wörter) und gegliedert in Figur, Kleidung/Rüstung, Ausrüstung, Pose und Bildaufbau, Umgebung sowie Licht und Farbpalette, dazu eine Negativ-Liste passend zum Bild (z. B. „glattrasiert, Schwert, Schild fehlt“). Neues Beispiel: der Paladin mit Kriegshammer
 - Stil „Wie ChatGPT“ übernimmt ChatGPTs Stilbeschreibung (AAA-Fantasy-RPG-Charakterkunst, fotorealistische Darstellung, echte Metallreflexe, Leder- und Stoffstruktur, Stickerei, globale Beleuchtung) und die passende allgemeine Negativ-Liste (falsche Hände, abgeschnittene Füße, Plastik-Look, flaches Licht …)

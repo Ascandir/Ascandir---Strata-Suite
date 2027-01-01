@@ -639,6 +639,20 @@ async function loadImages() {
     const v = await dialog(`<h2>${esc(b.dataset.label)} löschen?</h2><p class="muted">Die Modelldateien${b.dataset.gb ? ' (ca. ' + esc(b.dataset.gb) + ' GB)' : ''} werden endgültig von der Platte gelöscht. Dateien, die ein anderes installiertes Bildmodell auch braucht, bleiben. Deine Bilder bleiben natürlich.</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
     if (v === 'ok') api('/api/images/delete', { model: b.dataset.imgdel }).then((r) => { toast(`Gelöscht – ${r.freedGb} GB frei`); loadImages(); }).catch((e) => toast(e.message, true));
   });
+  const chroma = s.models.find((m) => m.id === 'chroma');
+  $('#chromaQRow').hidden = !(chroma && chroma.installed); $('#chromaQuality').value = s.chromaQuality || 'max';
+  $('#loraFamily').innerHTML = '<option value="">Modell: automatisch</option>' + s.loraFamilies.map((f) => `<option value="${f.id}">${esc(f.label)}</option>`).join('');
+  $('#loraList').innerHTML = s.loras.map((l) => `<div class="img-model"><div><label class="toggle-row" style="margin:0"><input type="checkbox" data-loraon="${l.id}" ${l.on ? 'checked' : ''}> <b>${esc(l.label)}</b></label>
+      <small class="muted">für ${esc(l.familyLabel)}${l.trigger ? ' · Stichwort: ' + esc(l.trigger) : ''}${l.url ? ` · <a href="${esc(l.url)}" target="_blank" rel="noopener">Seite</a>` : ''}${l.installing ? ' · lädt …' : l.installed ? '' : ' · <b>nicht geladen</b>'}</small></div>
+      <div class="img-model-btns"><label class="muted" style="display:flex;gap:6px;align-items:center">Stärke <input type="number" min="-2" max="2" step="0.05" value="${l.weight}" data-lorawt="${l.id}" style="width:64px"></label>
+      ${!l.installed && !l.installing ? `<button class="btn small primary" data-lorainst="${l.id}">⬇ Laden</button>` : ''}<button class="btn small ghost" data-loradel="${l.id}" data-label="${esc(l.label)}">Löschen</button></div></div>`).join('') || '<small class="muted">Noch keine LoRAs.</small>';
+  $$('#loraList [data-loraon]').forEach((c) => c.onchange = () => api('/api/images/lora/set', { id: c.dataset.loraon, on: c.checked }).catch((e) => toast(e.message, true)));
+  $$('#loraList [data-lorawt]').forEach((c) => c.onchange = () => api('/api/images/lora/set', { id: c.dataset.lorawt, weight: parseFloat(c.value) }).then(() => toast('Stärke gespeichert')).catch((e) => toast(e.message, true)));
+  $$('#loraList [data-lorainst]').forEach((b) => b.onclick = () => api('/api/images/lora/install', { id: b.dataset.lorainst }).then(() => { toast('LoRA wird geladen'); loadImages(); }).catch((e) => toast(e.message, true)));
+  $$('#loraList [data-loradel]').forEach((b) => b.onclick = async () => {
+    const v = await dialog(`<h2>LoRA „${esc(b.dataset.label)}“ löschen?</h2><p class="muted">Die Datei wird endgültig von der Platte gelöscht.</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
+    if (v === 'ok') api('/api/images/lora/delete', { id: b.dataset.loradel }).then(loadImages).catch((e) => toast(e.message, true));
+  });
   $('#imgCustomKind').innerHTML = s.kinds.map((k) => `<option value="${k.id}">${esc(k.label)}</option>`).join('');
   $('#civitaiKeyState').textContent = s.civitaiKey ? '🔑 Civitai-Schlüssel ist gespeichert (Feld leer lassen und Speichern = entfernen)' : '';
   const qwen = s.models.find((m) => m.id === 'qwen');
@@ -662,6 +676,13 @@ $('#btnImgCustom').onclick = async () => {
 };
 $('#btnCivitaiKey').onclick = () => api('/api/images/civitai-key', { key: $('#civitaiKey').value }).then((r) => { $('#civitaiKey').value = ''; toast(r.set ? 'Schlüssel gespeichert' : 'Schlüssel entfernt'); loadImages(); }).catch((e) => toast(e.message, true));
 $('#imgChat').onchange = () => api('/api/images/chat', { on: $('#imgChat').checked }).then(() => { toast($('#imgChat').checked ? 'Der Agent kann jetzt Bilder erzeugen' : 'Bilder im Chat aus'); loadImages(); }).catch((e) => toast(e.message, true));
+$('#chromaQuality').onchange = () => api('/api/images/chroma-quality', { quality: $('#chromaQuality').value }).then(() => toast('Chroma-Qualität gespeichert')).catch((e) => toast(e.message, true));
+$('#btnLoraAdd').onclick = async () => {
+  const url = $('#loraUrl').value.trim(); if (!url) return toast('Bitte einen Link einfügen', true);
+  $('#btnLoraAdd').disabled = true;
+  try { await api('/api/images/lora/add', { url, family: $('#loraFamily').value }); $('#loraUrl').value = ''; toast('LoRA wird geladen – Fortschritt unten rechts'); loadImages(); }
+  catch (e) { toast(e.message, true); } finally { $('#btnLoraAdd').disabled = false; }
+};
 $('#imgQuality').onchange = () => api('/api/images/quality', { quality: $('#imgQuality').value }).then(() => toast('Bildgröße gespeichert')).catch((e) => toast(e.message, true));
 $('#imgStyle').onchange = () => api('/api/images/style', { style: $('#imgStyle').value }).then(() => toast('Bildstil gespeichert')).catch((e) => toast(e.message, true));
 $('#btnImgFolder').onclick = () => api('/api/images/open', {}).catch((e) => toast(e.message, true));

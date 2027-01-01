@@ -1043,11 +1043,14 @@ const NEG_DEFAULT = 'low quality, worst quality, blurry, out of focus, jpeg arti
 const IMG_MODELS = {
   chroma: {
     label: 'Chroma1-HD', uncensored: true, recommended: true, license: 'Apache 2.0 (frei, auch kommerziell)',
-    info: 'Unzensiertes Allround-Modell (FLUX-Familie, 8,9 Mrd. Parameter): sehr gute Qualität bei Fotos, Fantasy, Anime und Kunst, versteht lange Beschreibungen. Langsamer (40 Schritte, in 2K etwa 3–6 Minuten pro Bild), passt mit 16 GB Grafikspeicher.',
-    speed: 'gründlich', vram: 12000,
+    info: 'Unzensiertes Allround-Modell (FLUX-Familie, 8,9 Mrd. Parameter): sehr gute Qualität bei Fotos, Fantasy, Anime und Kunst, hält sich genau an lange Beschreibungen. Gründlich: in 2K etwa 4–8 Minuten pro Bild. Das Textverständnis läuft in voller Genauigkeit im Arbeitsspeicher.',
+    speed: 'gründlich', vram: 10500,
+    // Textverstaendnis in voller Genauigkeit (T5 fp16, ~9,8 GB) - laeuft auf dem Prozessor/Arbeitsspeicher, spart Grafikspeicher
     files: { diffusion: ['chroma1-hd', 'Chroma1-HD-Q8_0.gguf', 9735409824, null, hf('silveroxides/Chroma1-HD-GGUF', 'Chroma1-HD-Q8_0.gguf')],
-      t5xxl: ['gemeinsam', 't5-v1_1-xxl-encoder-Q8_0.gguf', 5061584064, null, hf('city96/t5-v1_1-xxl-encoder-gguf', 't5-v1_1-xxl-encoder-Q8_0.gguf')], vae: FLUX_AE },
-    args: (f) => ['--diffusion-model', f.diffusion, '--t5xxl', f.t5xxl, '--vae', f.vae, '--steps', '40', '--cfg-scale', '4.5', '--sampling-method', 'euler'],
+      t5xxl: ['gemeinsam', 't5xxl_fp16.safetensors', null, null, hf('comfyanonymous/flux_text_encoders', 't5xxl_fp16.safetensors'), null, 9.79e9], vae: FLUX_AE },
+    family: 'flux',
+    args: (f) => ['--diffusion-model', f.diffusion, '--t5xxl', f.t5xxl, '--vae', f.vae, '--backend', 'te=cpu', '--model-args', 'chroma_use_dit_mask=false', '--cfg-scale', '4.5']
+      .concat(settings.chromaQuality === 'standard' ? ['--steps', '40', '--sampling-method', 'euler', '--scheduler', 'beta'] : ['--steps', '30', '--sampling-method', 'res_2s', '--scheduler', 'beta']),
     negative: true, prompts: 'natürlich', hiresSteps: 30, hiresStrength: 0.45,
   },
   zimage: {
@@ -1057,7 +1060,7 @@ const IMG_MODELS = {
     files: { diffusion: ['z-image-turbo', 'z_image_turbo-Q8_0.gguf', 6577440704, null, hf('leejet/Z-Image-Turbo-GGUF', 'z_image_turbo-Q8_0.gguf')],
       llm: ['z-image-turbo', 'Qwen3-4B-Instruct-2507-Q8_0.gguf', 4280405600, null, hf('unsloth/Qwen3-4B-Instruct-2507-GGUF', 'Qwen3-4B-Instruct-2507-Q8_0.gguf')], vae: FLUX_AE },
     args: (f) => ['--diffusion-model', f.diffusion, '--llm', f.llm, '--vae', f.vae, '--steps', '8', '--cfg-scale', '1.0', '--sampling-method', 'euler'],
-    negative: false, prompts: 'natürlich', hiresSteps: 8,
+    negative: false, prompts: 'natürlich', hiresSteps: 8, family: 'zimage',
   },
   qwen: {
     label: 'Qwen-Image 2.1 Turbo', uncensored: false, license: 'Qwen Research License (privat ok, nicht kommerziell)',
@@ -1067,28 +1070,32 @@ const IMG_MODELS = {
       vae: [QWEN_DIR, 'qwen_image_2.1_vae_bf16.safetensors', 675508656, '71879ffd5321e6d10c3c87513e2b474b1252efa7f3dec2969214a9bf06a6dd5c', hf('unsloth/Qwen-Image-2.1-FP8', 'vae/qwen_image_2.1_vae_bf16.safetensors')],
       llm: [QWEN_DIR, 'Qwen3-VL-8B-Instruct-UD-Q4_K_XL.gguf', 5148699488, 'e3d1a6e87c5cb31e054f2c3bc0dd82ffde052f613de5eef3665b7bd33c9b703e', hf('unsloth/Qwen3-VL-8B-Instruct-GGUF', 'Qwen3-VL-8B-Instruct-UD-Q4_K_XL.gguf')] }),
     args: (f) => ['--diffusion-model', f.diffusion, '--vae', f.vae, '--llm', f.llm, '--steps', '8', '--cfg-scale', '1.0', '--sampling-method', 'euler', '--sigmas', TURBO_SIGMAS],
-    negative: false, prompts: 'natürlich', hiresSteps: 8,
+    negative: false, prompts: 'natürlich', hiresSteps: 8, family: 'qwen',
   },
 };
 // eigene Modelle (SDXL / SD 1.5 / Pony / Illustrious - eine einzelne .safetensors- oder .gguf-Datei von Civitai oder Hugging Face)
 const CUSTOM_KINDS = {
   sdxl: { label: 'SDXL / Pony / Illustrious', size: 1024, steps: '28', cfg: '6.0' },
   sd15: { label: 'SD 1.5', size: 512, steps: '28', cfg: '7.0' },
+  chroma: { label: 'Chroma-Variante (z. B. Uncanny Photorealism)', size: 1024, chroma: true },
 };
 function customModels() { return Array.isArray(settings.imgCustom) ? settings.imgCustom : []; }
 function imgModel(id) {
   if (IMG_MODELS[id]) return Object.assign({ id }, IMG_MODELS[id], { files: typeof IMG_MODELS[id].files === 'function' ? IMG_MODELS[id].files() : IMG_MODELS[id].files });
   const c = customModels().find((x) => x.id === id); if (!c) return null;
   const k = CUSTOM_KINDS[c.kind] || CUSTOM_KINDS.sdxl;
-  return { id, custom: true, label: c.label, uncensored: !!c.uncensored, license: 'siehe Modellseite', info: `Eigenes Modell (${k.label}) von ${c.source}`, speed: 'mittel', vram: c.kind === 'sd15' ? 5000 : 8000,
+  return { id, custom: true, label: c.label, uncensored: !!c.uncensored || !!k.chroma, license: 'siehe Modellseite', info: `Eigenes Modell (${k.label}) von ${c.source}`, speed: k.chroma ? 'gründlich' : 'mittel', vram: c.kind === 'sd15' ? 5000 : k.chroma ? 10500 : 8000,
     url: c.page || c.url, kind: c.kind, size: k.size,
-    files: { model: [path.join('eigene', c.id), c.file, c.bytes || null, null, c.url, c.auth] },
-    args: (f) => ['-m', f.model, '--steps', k.steps, '--cfg-scale', k.cfg, '--sampling-method', 'euler_a'], negative: true, prompts: 'stichworte', hiresSteps: 20 };
+    files: k.chroma ? { model: [path.join('eigene', c.id), c.file, c.bytes || null, null, c.url, c.auth], t5xxl: IMG_MODELS.chroma.files.t5xxl, vae: FLUX_AE }
+      : { model: [path.join('eigene', c.id), c.file, c.bytes || null, null, c.url, c.auth] },
+    args: k.chroma ? (f) => IMG_MODELS.chroma.args({ diffusion: f.model, t5xxl: f.t5xxl, vae: f.vae })
+      : (f) => ['-m', f.model, '--steps', k.steps, '--cfg-scale', k.cfg, '--sampling-method', 'euler_a'],
+    negative: true, prompts: k.chroma ? 'natürlich' : 'stichworte', hiresSteps: k.chroma ? 30 : 20, hiresStrength: k.chroma ? 0.45 : undefined, family: k.chroma ? 'flux' : c.kind };
 }
 const imgPath = (f) => path.join(P.imgModels, f[0], f[1]);
 const imgFileOk = (f) => { try { const st = fs.statSync(imgPath(f)); return f[2] ? st.size === f[2] : st.size > 1e6; } catch { return false; } };
 function modelReady(m) { return !!m && Object.values(m.files).every(imgFileOk); }
-function modelBytes(m) { return Object.values(m.files).reduce((a, f) => a + (f[2] || 0), 0); }
+function modelBytes(m) { return Object.values(m.files).reduce((a, f) => a + (f[2] || f[6] || 0), 0); }
 function allImgModels() { return Object.keys(IMG_MODELS).concat(customModels().map((c) => c.id)).map(imgModel).filter(Boolean); }
 function activeImgModel() {
   const want = settings.imageModel && imgModel(settings.imageModel);
@@ -1105,7 +1112,9 @@ function imageState() {
     installing: !!runningJob('Bildmodell ' + m.label) }));
   return { engine: !!exe, model: act.id, modelLabel: act.label, ready: !!exe && modelReady(act), models, quant: QWEN_Q[settings.imageQuant] ? settings.imageQuant : 'Q8_0',
     installing: !!runningJob('Bildgenerator') || models.some((m) => m.installing), sizeGb: Math.round(modelBytes(act) / 1e8) / 10,
-    inChat: !!mcpServers(readJson(P.ocJson, {})).bilder, civitaiKey: !!settings.civitaiKey };
+    inChat: !!mcpServers(readJson(P.ocJson, {})).bilder, civitaiKey: !!settings.civitaiKey, chromaQuality: settings.chromaQuality === 'standard' ? 'standard' : 'max',
+    loras: loras().map((l) => ({ id: l.id, label: l.label, family: l.family, familyLabel: LORA_FAMILIES[l.family], weight: l.weight, on: !!l.on, trigger: l.trigger, url: l.page, installed: loraReady(l), installing: !!runningJob('LoRA ' + l.label) })),
+    loraFamilies: Object.entries(LORA_FAMILIES).map(([id, label]) => ({ id, label })) };
 }
 function downloadChecked(url, file, size, sha, say, headers) {
   return (async () => {
@@ -1149,6 +1158,9 @@ async function installImageModel(id, say, use = true) {
   for (const f of Object.values(m.files)) {
     const headers = f[5] === 'civitai' && settings.civitaiKey ? { Authorization: 'Bearer ' + settings.civitaiKey } : null;
     await downloadChecked(f[4], imgPath(f), f[2], f[3], say, headers);
+  }
+  if (id === 'chroma') {                                          // bis 1.16.1 nutzte Chroma eine kleinere T5-Datei - die wird nicht mehr gebraucht
+    const old = path.join(P.imgModels, 'gemeinsam', 't5-v1_1-xxl-encoder-Q8_0.gguf'); if (exists(old)) { fs.rmSync(old, { force: true }); say('Alte, kleinere Textdatei von Chroma entfernt (5 GB frei).'); }
   }
   if (m.custom) { const c = customModels().find((x) => x.id === id); if (c && !c.bytes) { c.bytes = fs.statSync(imgPath(m.files.model)).size; saveSettings(); } }
   if (use) { settings.imageModel = id; saveSettings(); }
@@ -1196,7 +1208,8 @@ async function addCustomModel(b) {
     const type = info && (info.type || (info.model && info.model.type));
     if (type && !/checkpoint/i.test(type)) throw new Error(`Das ist kein ganzes Bildmodell, sondern ein "${type}" (z. B. LoRA). Bitte ein Checkpoint-Modell nehmen.`);
     const base = v && v.baseModel ? String(v.baseModel) : '';
-    if (/flux|sd 3|hunyuan|wan|video/i.test(base)) throw new Error(`Dieses Modell ist "${base}" - eigene Modelle gehen hier nur als SDXL/Pony/Illustrious oder SD 1.5.`);
+    if (/chroma/i.test(base)) b.kind = 'chroma';
+    else if (/flux|sd 3|hunyuan|wan|video/i.test(base)) throw new Error(`Dieses Modell ist "${base}" - eigene Modelle gehen hier als Chroma-Variante, SDXL/Pony/Illustrious oder SD 1.5.`);
     url = `https://civitai.com/api/download/models/${ver}`; auth = 'civitai';
     file = fileInfo && fileInfo.name ? path.basename(fileInfo.name) : `civitai-${ver}.safetensors`;
     if (!label) label = ((info && (info.name || (info.model && info.model.name))) || 'Civitai ' + ver) + (v && v.name ? ' ' + v.name : '');
@@ -1211,6 +1224,62 @@ async function addCustomModel(b) {
   const c = { id, label: label || file.replace(/\.[^.]+$/, ''), kind: CUSTOM_KINDS[b.kind] ? b.kind : kind, url, page: raw, file, source, auth, uncensored: !!b.uncensored, bytes: null };
   settings.imgCustom = customModels().concat([c]); saveSettings();
   return c;
+}
+// ---- LoRAs: kleine Zusatzdateien, die einem Bildmodell einen Stil oder mehr Realismus/Details beibringen
+const LORA_FAMILIES = { flux: 'Chroma / FLUX', zimage: 'Z-Image', qwen: 'Qwen-Image', sdxl: 'SDXL / Pony / Illustrious', sd15: 'SD 1.5' };
+const loraDir = () => path.join(P.imgModels, 'loras');
+function loras() { return Array.isArray(settings.imgLoras) ? settings.imgLoras : []; }
+function familyFromBase(base) {
+  base = String(base || '').toLowerCase();
+  if (/chroma|flux/.test(base)) return 'flux'; if (/z.?image/.test(base)) return 'zimage'; if (/qwen/.test(base)) return 'qwen';
+  if (/sd ?1\.5|sd15/.test(base)) return 'sd15'; if (/sdxl|pony|illustrious|noob/.test(base)) return 'sdxl'; return null;
+}
+async function addLora(b) {
+  const raw = String(b.url || '').trim(); let u; try { u = new URL(raw); } catch { throw new Error('Das ist kein gueltiger Link.'); }
+  let url, file, source, auth = null, family = LORA_FAMILIES[b.family] ? b.family : null, label = String(b.label || '').trim().slice(0, 60), trigger = '';
+  if (/(^|\.)huggingface\.co$/.test(u.hostname)) {
+    const m = u.pathname.match(/^\/([^/]+\/[^/]+)\/(?:blob|resolve)\/([^/]+)\/(.+\.safetensors)$/i);
+    if (!m) throw new Error('Bei Hugging Face bitte den Link direkt auf die LoRA-Datei (.safetensors) nehmen.');
+    url = `https://huggingface.co/${m[1]}/resolve/${m[2]}/${m[3]}`; file = path.basename(m[3]); source = 'Hugging Face (' + m[1] + ')';
+  } else if (/(^|\.)civitai\.(com|green)$/.test(u.hostname)) {
+    let ver = u.searchParams.get('modelVersionId') || (u.pathname.match(/\/api\/download\/models\/(\d+)/) || [])[1];
+    const modelId = (u.pathname.match(/\/models\/(\d+)/) || [])[1];
+    let info = null;
+    try {
+      if (!ver && modelId) { info = await getJson(`https://civitai.com/api/v1/models/${modelId}`); ver = info.modelVersions && info.modelVersions[0] && String(info.modelVersions[0].id); }
+      else if (ver) info = await getJson(`https://civitai.com/api/v1/model-versions/${ver}`);
+    } catch { }
+    if (!ver) throw new Error('Civitai-Link nicht erkannt - bitte die Seite der LoRA (civitai.com/models/...) nehmen.');
+    const v = info && info.modelVersions ? info.modelVersions[0] : info;
+    const type = info && (info.type || (info.model && info.model.type));
+    if (type && !/lora|locon|dora/i.test(type)) throw new Error(`Das ist keine LoRA, sondern ein "${type}".`);
+    const fileInfo = v && Array.isArray(v.files) ? (v.files.find((f) => f.primary) || v.files[0]) : null;
+    family = family || familyFromBase(v && v.baseModel);
+    trigger = v && Array.isArray(v.trainedWords) ? v.trainedWords.slice(0, 3).join(', ') : '';
+    url = `https://civitai.com/api/download/models/${ver}`; auth = 'civitai';
+    file = fileInfo && fileInfo.name ? path.basename(fileInfo.name) : `civitai-lora-${ver}.safetensors`;
+    if (!label) label = ((info && (info.name || (info.model && info.model.name))) || 'LoRA ' + ver) + (v && v.name ? ' ' + v.name : '');
+    source = 'Civitai' + (v && v.baseModel ? ' (' + v.baseModel + ')' : '');
+  } else throw new Error('Bitte einen Link von huggingface.co oder civitai.com nehmen.');
+  if (!family) throw new Error('Für welches Bildmodell ist die LoRA? Bitte im Feld daneben auswählen.');
+  file = file.replace(/[^A-Za-z0-9._-]+/g, '_'); if (!/\.safetensors$/i.test(file)) file += '.safetensors';
+  if (loras().some((x) => x.file === file)) throw new Error('Diese LoRA ist schon in der Liste.');
+  const l = { id: 'lora-' + Date.now().toString(36), label: label || file.replace(/\.[^.]+$/, ''), family, url, page: raw, file, source, auth, trigger, weight: 0.8, on: true };
+  settings.imgLoras = loras().concat([l]); saveSettings();
+  return l;
+}
+async function installLora(id, say) {
+  const l = loras().find((x) => x.id === id); if (!l) throw new Error('LoRA nicht gefunden');
+  const headers = l.auth === 'civitai' && settings.civitaiKey ? { Authorization: 'Bearer ' + settings.civitaiKey } : null;
+  await downloadChecked(l.url, path.join(loraDir(), l.file), null, null, say, headers);
+  say(`Fertig: LoRA „${l.label}“ ist aktiv für ${LORA_FAMILIES[l.family]}.`);
+}
+const loraReady = (l) => { try { return fs.statSync(path.join(loraDir(), l.file)).size > 1e5; } catch { return false; } };
+// LoRAs fuer ein Modell: Prompt-Zusatz <lora:name:staerke> + Ordner
+function loraArgs(m) {
+  const act = loras().filter((l) => l.on && l.family === m.family && loraReady(l));
+  if (!act.length) return { prompt: '', args: [] };
+  return { prompt: act.map((l) => (l.trigger ? ' ' + l.trigger : '') + ` <lora:${l.file.replace(/\.safetensors$/i, '')}:${Math.max(-2, Math.min(2, Number(l.weight) || 0.8))}>`).join(''), args: ['--lora-model-dir', loraDir()], used: act.map((l) => l.label) };
 }
 // das Bild-Werkzeug fuer den Agenten (ein kleiner MCP-Server, der diese Suite fragt)
 function imagesToChat(on) {
@@ -1381,7 +1450,8 @@ async function generateImageNow(b) {
   const strength = Math.max(0.1, Math.min(0.9, parseFloat(b.strength) || (boxes ? 0.65 : 0.35)));
   let maskFile = null;
   if (boxes) { maskFile = path.join(P.temp, 'bild-maske.png'); writeMask(maskFile, tw, th, boxes); }
-  const args = m.args(fp).concat(['-p', fullPrompt], neg ? ['-n', neg] : [], init ? ['-i', init, '--strength', String(strength)] : [], maskFile ? ['--mask', maskFile] : [], [
+  const lo = loraArgs(m);
+  const args = m.args(fp).concat(lo.args, ['-p', fullPrompt + lo.prompt], neg ? ['-n', neg] : [], init ? ['-i', init, '--strength', String(strength)] : [], maskFile ? ['--mask', maskFile] : [], [
     '-W', String(w), '-H', String(h), '-s', String(seed), '-o', out,
     '--preview', 'proj', '--preview-path', previewFile, '--preview-interval', '2'],
     hires ? ['--hires', '--hires-width', String(tw), '--hires-height', String(th), '--hires-upscaler', 'Lanczos', '--hires-denoising-strength', String(m.hiresStrength || 0.35), '--hires-steps', String(m.hiresSteps || 12)] : [], [
@@ -1414,7 +1484,7 @@ async function generateImageNow(b) {
   const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.chatPort}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
   imgStatus({ state: 'done', images: images.map((x) => ({ url: x.url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '') })), seconds: secs });
   log(`Bild fertig in ${secs} s: ${files.join(', ')}`);
-  return { ok: true, edited: init ? path.basename(init) : null, strength: init ? strength : null, area: boxes, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: secs, images, pausedStrata: paused };
+  return { ok: true, loras: lo.used || [], edited: init ? path.basename(init) : null, strength: init ? strength : null, area: boxes, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: secs, images, pausedStrata: paused };
 }
 function recentImages(limit = 60) {
   const out = [];
@@ -2144,6 +2214,20 @@ const routes = {
   'POST /api/images/use': async (b) => { const m = imgModel(b.model); if (!m) throw new Error('Unbekanntes Bildmodell'); if (!modelReady(m)) throw new Error(m.label + ' ist noch nicht installiert'); settings.imageModel = m.id; saveSettings(); return { ok: true }; },
   'POST /api/images/delete': async (b) => deleteImageModel(b.model),
   'POST /api/images/custom': async (b) => { const c = await addCustomModel(b); return Object.assign({ model: c }, await jobStart('Bildmodell ' + c.label, (say) => installImageModel(c.id, say, true))); },
+  'POST /api/images/chroma-quality': async (b) => { settings.chromaQuality = b.quality === 'standard' ? 'standard' : 'max'; saveSettings(); return { ok: true }; },
+  'POST /api/images/lora/add': async (b) => { const l = await addLora(b); return Object.assign({ lora: l }, await jobStart('LoRA ' + l.label, (say) => installLora(l.id, say))); },
+  'POST /api/images/lora/install': async (b) => { const l = loras().find((x) => x.id === b.id); if (!l) throw new Error('LoRA nicht gefunden'); return jobStart('LoRA ' + l.label, (say) => installLora(l.id, say)); },
+  'POST /api/images/lora/set': async (b) => {
+    const l = loras().find((x) => x.id === b.id); if (!l) throw new Error('LoRA nicht gefunden');
+    if (typeof b.on === 'boolean') l.on = b.on;
+    if (b.weight != null && Number.isFinite(Number(b.weight))) l.weight = Math.max(-2, Math.min(2, Math.round(Number(b.weight) * 100) / 100));
+    saveSettings(); return { ok: true };
+  },
+  'POST /api/images/lora/delete': async (b) => {
+    const l = loras().find((x) => x.id === b.id); if (!l) return { ok: true };
+    try { fs.rmSync(path.join(loraDir(), l.file), { force: true }); fs.rmSync(path.join(loraDir(), l.file + '.part'), { force: true }); } catch { }
+    settings.imgLoras = loras().filter((x) => x.id !== b.id); saveSettings(); return { ok: true };
+  },
   'POST /api/images/civitai-key': async (b) => { const k = String(b.key || '').trim(); if (k) settings.civitaiKey = k; else delete settings.civitaiKey; saveSettings(); return { ok: true, set: !!k }; },
   'POST /api/images/chat': async (b) => { imagesToChat(!!b.on); if (b.on) { ensureImageRules(); if (!(settings.skillPkgs || {})['bild-prompts']) await installSkillPkg('bild-prompts', { inline: 'bild-prompts' }, () => { }, 'Bild-Prompts wie ChatGPT'); } return jobStart('Bilder im Chat ' + (b.on ? 'an' : 'aus'), async (say) => { if (oc) await ocRestart(say); }); },
   'POST /api/images/generate': async (b) => generateImage(b),
