@@ -32,6 +32,12 @@ for f in "$APPS_DIR/$DESKTOP_ID" "$(xdg-user-dir DESKTOP 2>/dev/null || echo "$H
 done
 have update-desktop-database && update-desktop-database "$APPS_DIR" >/dev/null 2>&1
 
+if grep -q '"serverMode": *true' "$ROOT/control-center/settings.json" 2>/dev/null; then
+  sudo systemctl disable --now strata-suite strata-suite-wol 2>/dev/null
+  sudo rm -f /etc/systemd/system/strata-suite.service /etc/systemd/system/strata-suite-wol.service /etc/sudoers.d/strata-suite
+  sudo systemctl daemon-reload
+fi
+
 cd / || exit 1
 shopt -s dotglob nullglob
 for e in "$ROOT"/*; do

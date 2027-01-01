@@ -296,3 +296,8 @@ dialog label small.muted { display: block; font-weight: 400; margin: 2px 0; }
 .ctx-item:hover { background: #262b3d; } .ctx-item.danger { color: #ff8a8a; }
 .ctx-sub { display: none; position: absolute; left: 100%; top: -5px; min-width: 190px; background: #1a1e2b; border: 1px solid var(--line); border-radius: 10px; padding: 5px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
 .has-sub:hover > .ctx-sub { display: block; }
+
+/* Server-Modus: eigener KI-Rechner ohne Desktop */
+body:not([data-server]) .only-server, body[data-server] .no-server { display: none !important; }
+#idleSel { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #1a1e2b; color: inherit; font: inherit; }
+#btnServicesOn { margin-top: 18px; } #wakeCmd { overflow-wrap: anywhere; }

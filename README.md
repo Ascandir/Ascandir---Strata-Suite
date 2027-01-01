@@ -26,6 +26,25 @@ Grafikkarte (AMD): Es reicht der normale Kernel-Treiber (amdgpu/Mesa), ROCm muss
 Heimnetz: Blockt die Firewall andere Geräte, einmal `sudo ufw allow 8080/tcp` eingeben.
 Das Installationsskript ein zweites Mal ausführen = reparieren. Deinstallieren: `<Ordner>/Deinstallieren.sh`.
 
+## Eigener KI-Server (Ubuntu Server, ohne Desktop)
+
+Für einen zweiten Rechner, der nur die KI macht. Gedacht für AMD-Karten mit 16 GB und 64 GB RAM.
+
+1. **Ubuntu Server 26.04 LTS** installieren und dabei „OpenSSH Server“ anhaken. Den Rechner per Netzwerkkabel anschließen.
+2. Auf dem Server (oder per `ssh`) als normaler Benutzer eingeben:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ascandir/Ascandir---Strata-Suite/main/linux/install-server.sh | bash
+```
+
+3. Am eigenen PC `http://<Server-IP>:4100` öffnen, mit dem gewählten Passwort anmelden und ein Modell auswählen.
+
+- **API für SillyTavern/Foundry:** `http://<Server-IP>:8090/v1`, den Key zeigt die Suite unter Einstellungen. Diese Adresse startet Strata bei Bedarf selbst.
+- **Leerlauf:** Nach 10 Minuten ohne Arbeit beendet sich Strata (Einstellungen → KI-Server).
+- **Herunterfahren** fragt, ob nur die Dienste oder der ganze Rechner ausgehen sollen.
+- **Aufwecken:** Unter Einstellungen → KI-Server steht ein Befehl, der am Linux-PC den Starter „KI-Server“ anlegt. Wake-on-LAN muss im BIOS erlaubt sein.
+- Die Verbindung ist unverschlüsselt (http) und fürs Heimnetz gedacht. **Im Router keine Ports dafür freigeben.**
+
 ## Updates
 
 Die Suite prüft beim Start und danach alle paar Stunden, ob es hier ein neueres Release gibt. Wenn ja, erscheint oben **„⬆ Update“**. Ein Klick installiert das Update, und die Oberfläche startet neu. Strata läuft dabei weiter. Projekte, Modelle, Agenten und Einstellungen bleiben erhalten.
@@ -49,11 +68,12 @@ Die Suite prüft beim Start und danach alle paar Stunden, ob es hier ein neueres
 
 | Ordner | Inhalt |
 |---|---|
-| `app/control-center/server.js` | Lokaler Server (Node.js, keine Zusatzpakete), Port 4100, nur `127.0.0.1` |
+| `app/control-center/server.js` | Lokaler Server (Node.js, keine Zusatzpakete), Port 4100, nur `127.0.0.1` (im Server-Modus im Heimnetz, mit Passwort) |
 | `app/control-center/public/` | Weboberfläche (Dark Mode) |
 | `app/control-center/catalog.json` | Katalog der Agenten und Plugins |
 | `app/control-center/launcher/` | Starter-EXE (C#) und Icon |
 | `setup/Setup.cs` | Setup, stilles Update (`/update <ordner>`) und Deinstallation |
+| `app/control-center/server-mode.js` | Server-Modus: Anmeldung, API-Tor (Port 8090), Leerlauf |
 | `linux/` | Linux: Installer (`install.sh`), Starter, Update- und Deinstallationsskript |
 | `build/build.sh` | Baut die Setup-EXE (mono + llvm-windres) und das Linux-Paket |
 | `.github/workflows/release.yml` | Baut und veröffentlicht ein Release, sobald sich `VERSION` auf `main` ändert |

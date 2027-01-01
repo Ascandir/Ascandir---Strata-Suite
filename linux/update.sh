@@ -19,6 +19,7 @@ else
   echo "Paket ungueltig - alte Version bleibt"
 fi
 rm -rf "$WORK"; rm -f "$PKG"
+if [ "${STRATA_SUITE_NO_START:-0}" = 1 ]; then echo "[$(date -Is)] fertig, der Systemdienst startet neu"; exit 0; fi
 # die Oberflaeche ist noch im Browser offen und laedt sich selbst neu
 "$ROOT/Strata-Suite.sh" --no-browser
 echo "[$(date -Is)] fertig"

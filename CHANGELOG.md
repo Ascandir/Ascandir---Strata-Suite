@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.0
+- **Neu: Server-Modus** für einen eigenen KI-Rechner ohne Desktop (Ubuntu Server). Ein Befehl installiert alles als Systemdienst, bedient wird im Browser vom eigenen PC aus, geschützt mit Passwort. Anleitung im README
+- **Strata beendet sich im Server-Modus nach 10 Minuten ohne Arbeit** (einstellbar) und startet bei der nächsten Nachricht von selbst wieder – auch wenn sie von SillyTavern oder Foundry kommt
+- **Herunterfahren fragt im Server-Modus nach:** nur die Dienste oder der ganze Rechner
+- **Server aufwecken:** Starter fürs Startmenü am eigenen Linux-PC, der den Server per Wake-on-LAN weckt und die Oberfläche öffnet
+- Projekte lassen sich im Server-Modus als Archiv herunterladen
+- Neues Modell in der Liste: Qwen3.8-Flash-Next IQ3_XXS
+
 ## 1.19.2
 - **Dauer im Chat:** unter jedem erzeugten Bild und Video steht jetzt klein, wie lange es gedauert hat, mit welchem Modell und in welcher Größe (z. B. „⏱ 3 Min. 12 Sek. · Chroma1-HD · 1408×2048“). Der Agent nennt die Dauer außerdem in seiner Antwort
 - Dauer, Modell, Größe und Seed werden zu jedem Bild als kleine .json-Datei daneben gespeichert

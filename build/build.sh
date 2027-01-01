@@ -38,7 +38,7 @@ cp -r app/control-center "$L/"
 rm -rf "$L/control-center/launcher" "$L/control-center/settings.json" "$L/control-center/"*.log
 echo "$VER" > "$L/control-center/version.txt"
 cp linux/Strata-Suite.sh linux/Deinstallieren.sh "$L/"
-cp linux/update.sh linux/install.sh "$L/linux/"
+cp linux/update.sh linux/install.sh linux/install-server.sh linux/dienst.sh "$L/linux/"
 chmod 755 "$L"/*.sh "$L"/linux/*.sh
 tar --owner=0 --group=0 -czf "$OUT/Ascandir-Strata-Suite-Linux.tar.gz" -C "$TMP/linux" strata-suite
 

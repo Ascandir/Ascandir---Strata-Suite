@@ -12,6 +12,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
+const { create: createServerMode, hostOf, publicSettings } = require('./server-mode.js');
 
 const VERSION = (() => { try { return fs.readFileSync(path.join(__dirname, 'version.txt'), 'utf8').trim(); } catch { return 'dev'; } })();
 const REPO = 'Ascandir/Ascandir---Strata-Suite';            // hier liegen die Releases fuer den Updater
@@ -63,7 +64,9 @@ const DEFAULTS = { port: 4100, opencodePort: 4096, chatPort: 4101, imageQuality:
   // Linux: die Grafikkarte zeichnet auch den Desktop - etwas Grafikspeicher frei lassen, sonst ruckelt/haengt der Desktop
   vramReserveMib: IS_WIN ? 0 : 3072,
   // Linux: feste Obergrenze fuer Strata in MiB (0 = aus). Strata nimmt sonst allen beim Start freien Grafikspeicher minus Reserve
-  vramBudgetMib: IS_WIN ? 0 : 10240 };
+  vramBudgetMib: IS_WIN ? 0 : 10240,
+  // Server-Modus (eigener KI-Rechner ohne Desktop): Oberflaeche im Heimnetz mit Passwort, API-Tor auf apiPort, Strata geht nach idleStopMin Minuten ohne Arbeit aus
+  serverMode: false, apiPort: 8090, idleStopMin: 10 };
 let settings = (() => { let s = {}; try { s = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch { } return Object.assign({}, DEFAULTS, s); })();
 // alte Linux-Voreinstellung (2 GB) war zu knapp - Strata selbst empfiehlt 3 GB, wenn die Karte auch den Desktop zeichnet
 if (!IS_WIN && settings.vramReserveMib === 2048 && !settings.vramUserSet) settings.vramReserveMib = 3072;
@@ -74,6 +77,10 @@ function log(...a) {
   console.log(line);
   try { fs.appendFileSync(LOG_FILE, line + '\n'); } catch { }
 }
+
+const SRV = createServerMode({ settings, saveSettings, log });
+const LISTEN = settings.serverMode ? '0.0.0.0' : '127.0.0.1';
+let servicesOff = false;                          // Server-Modus: "nur die Dienste" beendet, der Rechner laeuft weiter
 
 // ------------------------------------------------------------------ Werkzeuge und Umgebung
 function findFile(dir, name, depth = 4) {
@@ -257,8 +264,9 @@ const PROGRAM_RULES = IS_WIN ? `## Regeln für Windows-Programme
 - Das Programm bekommt ein Installationsskript (install.sh), bei dem der Installationsordner frei wählbar ist, plus einen Starter im Startmenü (.desktop-Datei) und ein Deinstallationsskript.
 - ALLE Daten (Einstellungen, Caches, Module, KI-Modelle, Python-Umgebung, Logs) liegen im Installationsordner, nicht verstreut in ~/.config, ~/.cache oder ~/.local.
 - Voraussetzungen kommen möglichst in den Programmordner (z. B. eine eigene Python-venv). Systempakete nur über pacman und nur, wenn es nicht anders geht – dann sag mir genau, welchen Befehl ich eingeben soll.
-- Die Grafikkarte ist eine AMD Radeon RX 9070 XT (Treiber: amdgpu/Mesa, ROCm/Vulkan).
-- Hilfsprozesse werden beendet, wenn das Programm beendet wird.
+${settings.serverMode ? `- Du selbst läufst auf einem getrennten KI-Server (Ubuntu Server, ohne Desktop, AMD-Grafikkarte). Programme mit Fenstern kannst du hier nicht anzeigen – teste sie so weit es ohne geht und sag mir, was ich auf meinem PC ausprobieren soll.
+- Hier kein sudo verwenden. Fehlt ein Systempaket (apt), nenn mir den Befehl.
+` : '- Die Grafikkarte ist eine AMD Radeon RX 9070 XT (Treiber: amdgpu/Mesa, ROCm/Vulkan).\n'}- Hilfsprozesse werden beendet, wenn das Programm beendet wird.
 - Wenn sinnvoll: das Programm erkennt Updates von GitHub-Releases, schlägt sie vor und installiert sie per Klick.
 
 `;
@@ -331,7 +339,8 @@ async function installStrataTerminal(say) {
   }
   return r;
 }
-const LINUX_GIT_HINT = 'Git fehlt auf dem System. Bitte einmal im Terminal eingeben:  sudo pacman -S --needed git  – danach „Einrichtung prüfen/reparieren“ klicken.';
+const pkgCmd = (arch, deb) => which('apt-get') ? 'sudo apt install ' + (deb || arch) : 'sudo pacman -S --needed ' + arch;
+const LINUX_GIT_HINT = 'Git fehlt auf dem System. Bitte einmal im Terminal eingeben:  ' + pkgCmd('git') + '  – danach „Einrichtung prüfen/reparieren“ klicken.';
 const SETUP_STEPS = [
   { id: 'git', label: 'Git (Versionsverwaltung)', done: () => TOOLS.has.git, run: async (say) => {
     if (!IS_WIN) throw new Error(LINUX_GIT_HINT);
@@ -525,6 +534,7 @@ async function strataStart(say) {
   }
   await readStrataKey();
   await connectOpencode(say);
+  SRV.touch();
   broadcast({ type: 'network-changed' });
 }
 // ---------------------------------------------------------------- Agenten-Konfiguration fuer Strata
@@ -1641,7 +1651,7 @@ async function generateImageNow(b) {
   const files = n > 1 ? Array.from({ length: n }, (_, i) => out.replace('%d', String(i))).filter(exists) : [out].filter(exists);
   if (!files.length) {
     const tail = r.out.trim().split(/\r?\n/).slice(-6).join(' | ');
-    const hint = /vulkan|vk_|VkResult|no.*device/i.test(r.out) ? (IS_LINUX ? ' Vulkan-Treiber fehlt? CachyOS: sudo pacman -S vulkan-radeon' : ' Grafiktreiber aktuell?') : '';
+    const hint = /vulkan|vk_|VkResult|no.*device/i.test(r.out) ? (IS_LINUX ? ' Vulkan-Treiber fehlt? ' + pkgCmd('vulkan-radeon', 'mesa-vulkan-drivers') : ' Grafiktreiber aktuell?') : '';
     imgStatus({ state: 'error', error: tail.slice(0, 300) });
     throw new Error('Das Bild konnte nicht erzeugt werden: ' + tail + hint);
   }
@@ -1805,6 +1815,7 @@ const MODELS = [
   { family: 'qwen4-35b-a3b', model: 'Compact', label: 'Qwen4-35B-A3B Compact', note: '~32 GB – bestes lokales Coding-Modell für 16-GB-Karten, auf der RX 9070 XT gut 100 Tokens/s (empfohlen)', recommended: true, isNew: true },
   { family: 'qwen4-35b-a3b', model: 'UD-IQ4_XS', label: 'Qwen4-35B-A3B UD-IQ4_XS', note: '~35 GB – etwas genauer als Compact (4 Bit), ähnlich schnell', isNew: true },
   { family: 'qwen', model: 'IQ2_XS', label: 'Qwen3.8-Flash-Next IQ2_XS', note: '~39 GB – das bisherige Modell, auf 16 GB deutlich langsamer als Qwen4' },
+  { family: 'qwen', model: 'IQ3_XXS', label: 'Qwen3.8-Flash-Next IQ3_XXS', note: '~47 GB – sehr gute Qualität; bei 16 GB Grafikspeicher und 64 GB RAM meist schneller als IQ3_S' },
   { family: 'qwen', model: 'IQ3_S', label: 'Qwen3.8-Flash-Next IQ3_S', note: '~55 GB – beste Qualität, langsamer, braucht fast den ganzen RAM' },
   { family: 'qwen', model: 'Q2_0', label: 'Qwen3.8-Flash-Next Q2_0', note: '~38 GB – am schnellsten' },
   { family: 'coder', model: 'IQ1_M', label: 'Qwen3.8-Flash-Next Coder IQ1_M', note: 'stark komprimiert, schwaches Deutsch' },
@@ -1910,7 +1921,11 @@ let switching = null;
 async function ensureStrataModel(family, model) {
   for (let i = 0; i < 3; i++) {
     if (switching) { try { await switching; } catch { } continue; }
+    // wird Strata gerade gestartet oder beendet (Knopf, Leerlauf), erst das Ende abwarten
+    while (runningJob('Strata starten') || runningJob('Strata beenden') || runningJob('Modell: ')) await new Promise((r) => setTimeout(r, 300));
+    if (switching) { i--; continue; }
     const s = await strataFetch('/status');
+    if (switching) { i--; continue; }                // eine andere Anfrage war schneller
     const up = !!(s && s.status === 200);
     if (up && settings.family === family && settings.model === model) return;
     const title = up ? `Modell: ${chatModelLabel(family, model)} (aus dem Chat)` : 'Strata starten (aus dem Chat)';
@@ -1933,6 +1948,8 @@ async function strataProxy(req, res, url) {
     const data = list.map((x) => ({ id: chatId(x.family, x.model), object: 'model', owned_by: 'strata' }));
     return send(res, 200, { object: 'list', data });
   }
+  if (servicesOff) return send(res, 503, { error: { message: 'Die Dienste sind ausgeschaltet – in der Strata Suite „Dienste wieder starten“ anklicken.', type: 'strata_unavailable' } });
+  SRV.track(res);
   const chunks = []; for await (const c of req) chunks.push(c);
   let raw = Buffer.concat(chunks);
   let wanted = null;
@@ -2051,6 +2068,11 @@ function selfUpdate(say) {
     say('Starte das Update - die Oberflaeche ist gleich wieder da. Strata laeuft weiter.');
     broadcast({ type: 'self-update', from: VERSION, to: u.latest });
     setTimeout(async () => {
+      if (settings.serverMode) {                   // der Systemdienst (linux/dienst.sh) spielt das Paket ein und startet neu
+        fs.writeFileSync(path.join(P.temp, 'update-bereit'), file);
+        await Promise.all([...children].map(killTree)); await ocStop();
+        log('Beende mich fuer das Update auf ' + u.latest); return process.exit(75);
+      }
       // das Setup mit der normalen Umgebung starten (nicht mit der umgeleiteten), es wartet bis dieser Server beendet ist
       let child;
       if (IS_WIN) child = spawn(file, ['/update', ROOT], { cwd: P.temp, env: process.env, detached: true, stdio: 'ignore', windowsHide: false });
@@ -2162,7 +2184,7 @@ const jobStart = (title, fn) => ({ job: startJob(title, fn).id });
 
 const routes = {
   'GET /api/ping': async () => ({ ok: true, app: 'strata-suite', version: VERSION }),
-  'GET /api/info': async () => ({ root: ROOT, version: VERSION, os: OS_NAME, settings: Object.assign({}, settings, { civitaiKey: settings.civitaiKey ? '***' : undefined }), chatLabel: settings.family && settings.model ? chatModelLabel(settings.family, settings.model).replace(/ \(Strata, local\)$/, '') : null, tools: TOOLS.has, opencodeUrl: `http://127.0.0.1:${settings.opencodePort}`, strataUrl: `http://127.0.0.1:${settings.strataPort}`, ocUp: ocReady }),
+  'GET /api/info': async (_, req) => ({ root: ROOT, version: VERSION, os: OS_NAME, servicesOff, settings: publicSettings(settings), chatLabel: settings.family && settings.model ? chatModelLabel(settings.family, settings.model).replace(/ \(Strata, local\)$/, '') : null, tools: TOOLS.has, opencodeUrl: settings.serverMode ? `http://${hostOf(req)}:${settings.chatPort}` : `http://127.0.0.1:${settings.opencodePort}`, strataUrl: `http://127.0.0.1:${settings.strataPort}`, ocUp: ocReady }),
   'GET /api/jobs': async () => [...jobs.values()].slice(-25).map(jobView),
   // Einrichtung
   'GET /api/setup': async () => ({ steps: setupState(), running: !!runningJob('Einrichtung'), setupDone: settings.setupDone, wizardDone: settings.wizardDone, gh: await ghWho().catch(() => null), ghLogin, model: settings.model ? settings.family + ' ' + settings.model : null }),
@@ -2171,9 +2193,9 @@ const routes = {
   'POST /api/github/login': async () => startGhLogin(),
   'GET /api/github/login': async () => ghLogin,
   // Strata
-  'POST /api/strata/start': async () => { if (runningJob('Strata')) throw new Error('Strata wird gerade schon gestartet/beendet.'); return jobStart('Strata starten', strataStart); },
+  'POST /api/strata/start': async () => { if (servicesOff) throw new Error('Die Dienste sind ausgeschaltet.'); if (runningJob('Strata')) throw new Error('Strata wird gerade schon gestartet/beendet.'); return jobStart('Strata starten', strataStart); },
   'POST /api/strata/stop': async () => jobStart('Strata beenden', strataStop),
-  'GET /api/network': async () => ({ os: OS_NAME, firewall: IS_LINUX ? linuxFirewall() : null, access: settings.access, port: settings.strataPort, key: strataState.up ? (strataKey || await readStrataKey()) : strataKey, addresses: lanAddresses(), up: strataState.up }),
+  'GET /api/network': async () => settings.serverMode ? { os: OS_NAME, server: true, firewall: linuxFirewall(), access: 'lan', port: settings.apiPort, key: settings.apiKey, addresses: lanAddresses(), up: true } : ({ os: OS_NAME, firewall: IS_LINUX ? linuxFirewall() : null, access: settings.access, port: settings.strataPort, key: strataState.up ? (strataKey || await readStrataKey()) : strataKey, addresses: lanAddresses(), up: strataState.up }),
   'POST /api/network/access': async (b) => {
     settings.access = b.access === 'local' ? 'local' : 'lan'; saveSettings();
     return strataState.up ? jobStart('Strata starten (neuer Zugriff)', async (say) => { await strataStop(say); await strataStart(say); }) : { ok: true };
@@ -2220,7 +2242,7 @@ const routes = {
     if (fs.existsSync(dir)) throw new Error('Gibt es schon');
     fs.mkdirSync(dir, { recursive: true }); await git(dir, ['init', '-q']); return projectInfo(name);
   },
-  'POST /api/projects/open': async (b) => {
+  'POST /api/projects/open': async (b, req) => {
     const name = safeName(b.name); const dir = path.join(baseDir(b.kind), name);
     if (!fs.existsSync(dir)) throw new Error(b.kind === 'chat' ? 'Chat nicht gefunden' : 'Projekt nicht gefunden');
     if (!ocReady) throw new Error('Der Agent startet noch – einen Moment.');
@@ -2237,7 +2259,7 @@ const routes = {
       if (!c.json || !c.json.id) throw new Error('Sitzung konnte nicht angelegt werden: ' + (c.text || c.error || ''));
       sid = c.json.id; directory = c.json.directory || dir;
     } else { const g = await ocRequest('GET', `/session/${encodeURIComponent(sid)}${qs}`); if (g.json && g.json.directory) directory = g.json.directory; }
-    return { url: `http://127.0.0.1:${settings.chatPort}/${b64url(directory)}/session/${sid}`, session: sid, directory };
+    return { url: `http://${settings.serverMode ? hostOf(req) : '127.0.0.1'}:${settings.chatPort}/${b64url(directory)}/session/${sid}`, session: sid, directory };
   },
   'POST /api/projects/sessions': async (b) => {
     if (!ocReady) return [];
@@ -2440,24 +2462,64 @@ const routes = {
     saveSettings();
     return strataState.up ? jobStart('Strata starten (Grafikspeicher)', async (say) => { await strataStop(say); await strataStart(say); }) : { ok: true };
   },
-  'POST /api/shutdown': async () => {
-    log('Herunterfahren angefordert');
+  // Server-Modus: mode "machine" = ganzer Rechner aus, "services" = nur Agenten und Strata; ohne Angabe beendet sich die Suite
+  'POST /api/shutdown': async (b) => {
+    const mode = settings.serverMode && ['machine', 'services'].includes(b.mode) ? b.mode : 'suite';
+    log('Herunterfahren angefordert (' + mode + ')');
+    if (mode !== 'suite') servicesOff = true;
     setTimeout(async () => {
-      broadcast({ type: 'shutdown', step: 'Breche laufende Vorgaenge ab ...' });
+      broadcast({ type: 'shutdown', mode, step: 'Breche laufende Vorgaenge ab ...' });
       await Promise.all([...children].map(killTree)); children.clear();
-      broadcast({ type: 'shutdown', step: 'Beende die Agenten und Plugins ...' }); await ocStop();
-      broadcast({ type: 'shutdown', step: 'Beende Strata ...' });
+      broadcast({ type: 'shutdown', mode, step: 'Beende die Agenten und Plugins ...' }); await ocStop();
+      broadcast({ type: 'shutdown', mode, step: 'Beende Strata ...' });
       if (TOOLS.has.strata) await strata(['launch', '--stop'], { timeout: 90000, noTrack: true });
-      broadcast({ type: 'shutdown', step: 'Beende die Oberflaeche ...' });
-      broadcast({ type: 'shutdown', step: 'done' }); setTimeout(() => process.exit(0), 400);
+      if (mode === 'services') return broadcast({ type: 'shutdown', mode, step: 'done' });
+      if (mode === 'machine') {
+        const r = await run(process.env.CC_SUDO || 'sudo', ['-n', '/usr/bin/systemctl', 'poweroff'], { timeout: 20000, noTrack: true });
+        if (r.code !== 0) { log('Ausschalten: ' + r.out.trim()); return broadcast({ type: 'shutdown', mode, step: 'error' }); }
+        return broadcast({ type: 'shutdown', mode, step: 'done' });
+      }
+      broadcast({ type: 'shutdown', mode, step: 'Beende die Oberflaeche ...' });
+      broadcast({ type: 'shutdown', mode, step: 'done' }); setTimeout(() => process.exit(0), 400);
     }, 100);
     return { ok: true };
   },
+  'POST /api/services/start': async () => { servicesOff = false; SRV.touch(); broadcast({ type: 'services-on' }); return TOOLS.has.opencode ? jobStart('Agent starten', ocStart) : { ok: true }; },
+  // Server-Modus
+  'GET /api/server': async () => {
+    const a = lanAddresses()[0]; const n = a && (os.networkInterfaces()[a.name] || []).find((x) => x.address === a.address);
+    return { server: !!settings.serverMode, idleStopMin: settings.idleStopMin, address: a ? a.address : null, mac: n ? n.mac : null, port: settings.port };
+  },
+  'POST /api/server/idle': async (b) => { settings.idleStopMin = Math.max(0, Math.min(720, parseInt(b.minutes, 10) || 0)); saveSettings(); SRV.touch(); return { ok: true }; },
+  'POST /api/server/password': async (b, req, res) => { if (!settings.serverMode) throw new Error('Nur im Server-Modus'); res.setHeader('set-cookie', SRV.setPassword(b.password)); return { ok: true }; },
 };
+
+// Starter fuer den eigenen PC (weckt den Server und oeffnet die Oberflaeche) - enthaelt nur Adresse und MAC
+async function sendStarter(req, res) {
+  const a = lanAddresses()[0]; const n = a && (os.networkInterfaces()[a.name] || []).find((x) => x.address === a.address);
+  if (!n) { res.writeHead(503); return res.end('echo "Keine Netzwerkadresse gefunden"; exit 1\n'); }
+  const ip = n.address.split('.').map(Number), mask = n.netmask.split('.').map(Number);
+  const t = fs.readFileSync(path.join(HERE, 'tools', 'ki-server-starter.sh'), 'utf8')
+    .replace('__MAC__', n.mac).replace('__BCAST__', ip.map((x, i) => (x & mask[i]) | (~mask[i] & 255)).join('.')).replace('__URL__', `http://${n.address}:${settings.port}`);
+  res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); res.end(t);
+}
+// Projektordner als Archiv herunterladen (im Server-Modus gibt es keinen Dateimanager)
+function sendProject(url, res) {
+  let name; try { name = safeName(url.searchParams.get('name')); } catch { res.writeHead(400); return res.end('Ungueltiger Name'); }
+  const base = baseDir(url.searchParams.get('kind'));
+  if (IS_WIN || !exists(path.join(base, name))) { res.writeHead(404); return res.end('Nicht gefunden'); }
+  res.writeHead(200, { 'content-type': 'application/gzip', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}.tar.gz` });
+  const t = spawn('tar', ['-czf', '-', '--exclude=node_modules', '--exclude=.venv', '-C', base, '--', './' + name], { stdio: ['ignore', 'pipe', 'ignore'] });
+  t.on('error', () => res.destroy()); t.stdout.pipe(res); res.on('close', () => t.kill());
+}
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (req.method !== 'GET') { const o = req.headers.origin; if (o && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(o)) { res.writeHead(403); return res.end(); } }
+  if (req.method !== 'GET' && !SRV.originOk(req)) { res.writeHead(403); return res.end(); }
+  const open = req.method === 'GET' && (url.pathname === '/api/ping' || (settings.serverMode && url.pathname === '/ki-server-starter.sh'));
+  if (!open && !SRV.guard(req, res)) return;
+  if (url.pathname === '/ki-server-starter.sh') return sendStarter(req, res);
+  if (url.pathname === '/api/projects/download') return sendProject(url, res);
   if (url.pathname.startsWith('/strata-proxy/')) { if (req.headers.origin) { res.writeHead(403); return res.end(); } return strataProxy(req, res, url).catch((e) => { log('Vermittler-Fehler', e.message); if (!res.headersSent) send(res, 500, { error: { message: e.message } }); }); }
   if (url.pathname === '/api/live') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -2468,7 +2530,7 @@ const server = http.createServer(async (req, res) => {
   }
   const h = url.pathname === '/api/images/preview' || url.pathname === '/__suite/preview' ? null : routes[req.method + ' ' + url.pathname];
   if (h) {
-    try { send(res, 200, await h(req.method === 'POST' ? await body(req) : Object.fromEntries(url.searchParams))); }
+    try { send(res, 200, await h(req.method === 'POST' ? await body(req) : Object.fromEntries(url.searchParams), req, res)); }
     catch (e) { log('Fehler', url.pathname, e && e.stack || e); send(res, 400, { error: String(e && e.message || e) }); }
     return;
   }
@@ -2511,8 +2573,10 @@ function serveImage(url, res, req) {
   return sendMedia(req, res, f);
 }
 const chatProxy = http.createServer((req, res) => {
+  if (!SRV.guard(req, res)) return;
   const url = new URL(req.url, 'http://x');
   if (req.method === 'GET' && url.pathname.startsWith('/bilder/')) return serveImage(url, res, req);
+  if (url.pathname === '/__suite/kompat.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUBLIC, 'kompat.js')).pipe(res); }
   if (url.pathname === '/__suite/inject.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUBLIC, 'chat-inject.js')).pipe(res); }
   if (url.pathname === '/__suite/image-status') return send(res, 200, imgState);
   if (url.pathname === '/__suite/media-info') {                     // Dauer & Modell zu einem Bild/Video im Chat
@@ -2540,13 +2604,14 @@ const chatProxy = http.createServer((req, res) => {
   if (headers.referer) headers.referer = headers.referer.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${settings.opencodePort}`);
   const up = http.request({ host: '127.0.0.1', port: settings.opencodePort, path: req.url, method: req.method, headers }, (r) => {
     const h = Object.assign({}, r.headers);
-    if (h.location) h.location = h.location.replace(`127.0.0.1:${settings.opencodePort}`, `127.0.0.1:${settings.chatPort}`);
+    if (h.location) h.location = h.location.replace(`127.0.0.1:${settings.opencodePort}`, `${settings.serverMode ? hostOf(req) : '127.0.0.1'}:${settings.chatPort}`);
     if (wantsHtml && /text\/html/.test(h['content-type'] || '') && !h['content-encoding']) {
       // die Chat-Ergaenzung der Suite einbinden (Bild-Animation, Strata-Hinweis, Bild gross ansehen)
       const parts = []; r.on('data', (d) => parts.push(d));
       r.on('end', () => {
         let html = Buffer.concat(parts).toString('utf8');
         const tag = '<script src="/__suite/inject.js" defer></script>';
+        html = html.replace(/<head[^>]*>/i, (m) => m + '<script src="/__suite/kompat.js"></script>');
         html = html.includes('</head>') ? html.replace('</head>', tag + '</head>') : html + tag;
         const out = Buffer.from(html, 'utf8'); delete h['content-length']; h['content-length'] = out.length;
         res.writeHead(r.statusCode, h); res.end(out);
@@ -2560,6 +2625,7 @@ const chatProxy = http.createServer((req, res) => {
   res.on('close', () => { if (!res.writableEnded) up.destroy(); });
 });
 chatProxy.on('upgrade', (req, sock, head) => {                      // WebSocket (z. B. Terminal im Chat)
+  if (!SRV.loggedIn(req)) return sock.destroy();
   const up = net.connect(settings.opencodePort, '127.0.0.1', () => {
     const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
@@ -2573,10 +2639,25 @@ chatProxy.on('upgrade', (req, sock, head) => {                      // WebSocket
   up.on('error', () => sock.destroy()); sock.on('error', () => up.destroy());
 });
 chatProxy.on('error', (e) => log('Chat-Vermittler: ' + e.message + ' (Port ' + settings.chatPort + ')'));
-chatProxy.listen(settings.chatPort, '127.0.0.1');
-server.listen(settings.port, '127.0.0.1', async () => {
+chatProxy.listen(settings.chatPort, LISTEN);
+if (settings.serverMode) {
+  const api = http.createServer(SRV.gateway(strataProxy));
+  api.on('error', (e) => log('API-Tor: ' + e.message + ' (Port ' + settings.apiPort + ')'));
+  api.listen(settings.apiPort, LISTEN);
+  // Leerlauf: hatte Strata idleStopMin Minuten nichts zu tun, wird es beendet (die naechste Anfrage startet es wieder)
+  setInterval(async () => {
+    const min = Number(settings.idleStopMin) || 0;
+    if (!min || servicesOff || SRV.idleMs() < min * 60000 || switching || runningJob('Strata') || runningJob('Modell: ')) return;
+    const st = await strataFetch('/status');
+    if (!st || st.status !== 200) return;
+    if (st.json && st.json.busy) return SRV.touch();
+    if (SRV.idleMs() < min * 60000 || runningJob('Strata')) return;      // in der Zwischenzeit kam doch etwas
+    startJob(`Strata beenden (${min} Min. nichts zu tun)`, strataStop);
+  }, Number(process.env.CC_IDLE_CHECK_MS) || 15000);
+}
+server.listen(settings.port, LISTEN, async () => {
   // Reste alter Update-Setups wegraeumen
-  try { for (const f of fs.readdirSync(P.temp)) if (/setup.*\.exe$|linux.*\.tar\.gz$|^strata-suite-update\.sh$/i.test(f)) { try { fs.unlinkSync(path.join(P.temp, f)); } catch { } } } catch { }
+  try { for (const f of fs.readdirSync(P.temp)) if (/^update-bereit$|setup.*\.exe$|linux.*\.tar\.gz$|^strata-suite-update\.sh$/i.test(f)) { try { fs.unlinkSync(path.join(P.temp, f)); } catch { } } } catch { }
   log(`Strata Suite ${VERSION} laeuft auf http://127.0.0.1:${settings.port}  (Ordner ${ROOT})`);
   if (!settings.setupDone) { runSetup(); return; }      // Ersteinrichtung startet von selbst
   try {

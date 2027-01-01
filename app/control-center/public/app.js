@@ -27,7 +27,7 @@ function showView(v) {
   if (v === 'github') loadRepos();
   if (v === 'catalog') { loadCatalog(); loadAgents(); }
   if (v === 'models') { loadModels(); loadWatch(true); loadStrataCatalog(false); loadImages(); }
-  if (v === 'settings') { loadJobs(); loadVersions(); loadNetwork(); checkSuiteUpdate(false); }
+  if (v === 'settings') { loadServer(); loadJobs(); loadVersions(); loadNetwork(); checkSuiteUpdate(false); }
   if (v === 'setup') loadSetup();
 }
 
@@ -172,7 +172,8 @@ function connectLive() {
     else if (m.type === 'image-model') { if (state.view === 'models') loadImages(); toast('🎨 Bildmodell: ' + m.label); }
     else if (m.type === 'image') { onImage(m.s); if (m.s && m.s.state === 'done' && state.view === 'models') loadImages(); }
     else if (m.type === 'models-changed') { loadInfo(); if (state.view === 'models') { loadModels(); loadStrataCatalog(true); } }
-    else if (m.type === 'shutdown') onShutdownStep(m.step);
+    else if (m.type === 'shutdown') onShutdownStep(m.step, m.mode);
+    else if (m.type === 'services-on') servicesOn();
     else if (m.type === 'update') { state.update = m.info; renderUpdate(); }
     else if (m.type === 'model-watch') { state.watch = Object.assign(state.watch || {}, { state: m.w }); renderWatch(); }
     else if (m.type === 'self-update') onSelfUpdate(m.from, m.to);
@@ -389,7 +390,7 @@ async function refreshSessions() {
 }
 $('#sessionSelect').onchange = (e) => openProject(state.current, { session: e.target.value, kind: state.kind });
 $('#btnNewSession').onclick = () => state.kind === 'chat' ? newChatClick() : openProject(state.current, { fresh: true });
-$('#btnExplorer').onclick = () => api('/api/projects/explorer', { name: state.current, kind: state.kind }).catch((e) => toast(e.message, true));
+$('#btnExplorer').onclick = () => isServer() ? location.assign(`/api/projects/download?name=${encodeURIComponent(state.current)}&kind=${state.kind || ''}`) : api('/api/projects/explorer', { name: state.current, kind: state.kind }).catch((e) => toast(e.message, true));
 $('#btnPopout').onclick = () => state.chatUrl && window.open(state.chatUrl, '_blank');
 $('#btnUpload').onclick = () => uploadProject(state.current);
 setInterval(() => { if (state.view === 'chat') refreshSessions(); }, 5000);
@@ -725,6 +726,7 @@ async function loadInfo() {
   renderStatusChips(); renderStrataButton();
   $('#cloudToggle').checked = !!s.allowCloud;
   document.body.dataset.os = state.info.os || 'windows';
+  if (s.serverMode) { document.body.dataset.server = '1'; $('#btnExplorer').textContent = '⬇'; $('#btnExplorer').title = 'Projekt herunterladen'; if (state.info.servicesOff && !shuttingDown) onShutdownStep('done', 'services'); }
   $$('input[name=vram]').forEach((r) => r.checked = Number(r.value) === Number(s.vramReserveMib || 0));
   $('#amdFast').checked = !!s.amdFastPrefill;
   $$('input[name=budget]').forEach((r) => r.checked = Number(r.value) === Number(s.vramBudgetMib || 0));
@@ -767,7 +769,19 @@ $('#btnOcUi').onclick = () => state.info && window.open(state.info.opencodeUrl, 
 
 // ------------------------------------------------------------------ Herunterfahren
 let shuttingDown = false;
+const isServer = () => !!(state.info && state.info.settings.serverMode);
 $('#btnShutdown').onclick = async () => {
+  if (isServer()) {
+    const m = await dialog(`<h2>Was soll ausgehen?</h2>
+      <p><b>Nur die Dienste:</b> Strata und die Agenten werden beendet, Grafikkarte und RAM sind frei. Der Server läuft weiter, und du kannst die Dienste hier wieder starten.</p>
+      <p><b>Ganzer Rechner:</b> Alles wird sauber beendet, danach schaltet sich der Server aus.</p>
+      <p class="muted">Laufende Aufgaben werden in beiden Fällen abgebrochen.</p>`,
+      [['Abbrechen', ''], ['Nur die Dienste', 'services'], ['⏻ Ganzer Rechner', 'machine', 'danger']]);
+    if (m !== 'services' && m !== 'machine') return;
+    onShutdownStep('Beende Agenten …', m);
+    try { await api('/api/shutdown', { mode: m }); } catch (e) { servicesOn(); toast(e.message, true); }
+    return;
+  }
   const v = await dialog('<h2>Alles herunterfahren?</h2><p class="muted">Beendet die Agenten, Strata (gibt Grafikkarte und RAM frei) und diese Oberfläche. Laufende Aufgaben werden abgebrochen.</p>',
     [['Abbrechen', ''], ['⏻ Herunterfahren', 'ok', 'danger']]);
   if (v !== 'ok') return;
@@ -776,11 +790,36 @@ $('#btnShutdown').onclick = async () => {
   try { await api('/api/shutdown', {}); } catch { }
   setTimeout(() => onShutdownStep('done'), 90000);
 };
-function onShutdownStep(step) {
+function onShutdownStep(step, mode) {
+  if (mode === 'services' || mode === 'machine') {
+    shuttingDown = mode === 'machine' && step !== 'error'; $('#shutdownScreen').hidden = false;
+    const off = (mode === 'services' && step === 'done') || step === 'error';
+    $('#btnServicesOn').hidden = !off;
+    $('#sdTitle').textContent = step === 'error' ? 'Ausschalten hat nicht geklappt' : step !== 'done' ? 'Fahre herunter …' : mode === 'machine' ? 'Der Server schaltet sich aus ✓' : 'Die Dienste sind aus ✓';
+    $('#sdStep').textContent = step === 'error' ? 'Die Dienste sind aus, aber der Rechner läuft noch. Führ auf dem Server das Installationsskript nochmal aus, dann stimmt die Berechtigung wieder.'
+      : step !== 'done' ? step : mode === 'machine' ? 'In etwa einer Minute ist er aus. Du kannst dieses Fenster schließen.' : 'Der Server läuft weiter. SillyTavern und Foundry bekommen solange keine Antwort.';
+    return;
+  }
   if (!shuttingDown) { shuttingDown = true; $('#shutdownScreen').hidden = false; }
   if (step === 'done') { $('#sdTitle').textContent = 'Alles beendet ✓'; $('#sdStep').textContent = 'Strata, die Agenten und die Strata Suite sind aus. Du kannst dieses Fenster jetzt schließen.'; }
   else $('#sdStep').textContent = step;
 }
+
+function servicesOn() { shuttingDown = false; $('#shutdownScreen').hidden = true; $('#btnServicesOn').hidden = true; loadInfo(); }
+$('#btnServicesOn').onclick = () => api('/api/services/start', {}).then(servicesOn).catch((e) => toast(e.message, true));
+
+// ------------------------------------------------------------------ KI-Server (Server-Modus)
+async function loadServer() {
+  if (!isServer()) return;
+  let s; try { s = await api('/api/server'); } catch { return; }
+  const sel = $('#idleSel'); if (![...sel.options].some((o) => Number(o.value) === s.idleStopMin)) sel.add(new Option(`nach ${s.idleStopMin} Minuten`, s.idleStopMin));
+  sel.value = String(s.idleStopMin);
+  $('#wakeCmd').textContent = `curl -fsSL http://${s.address}:${s.port}/ki-server-starter.sh | bash`;
+  $('#srvMac').textContent = s.mac ? 'MAC-Adresse: ' + s.mac : '';
+}
+$('#idleSel').onchange = (e) => api('/api/server/idle', { minutes: Number(e.target.value) }).then(() => toast('Gespeichert')).catch((x) => toast(x.message, true));
+$('#btnCopyWake').onclick = () => navigator.clipboard.writeText($('#wakeCmd').textContent).then(() => toast('Kopiert')).catch((x) => toast(x.message, true));
+$('#btnNewPw').onclick = () => api('/api/server/password', { password: $('#newPw').value }).then(() => { $('#newPw').value = ''; toast('Passwort geändert'); }).catch((x) => toast(x.message, true));
 
 // ------------------------------------------------------------------ Start
 loadInfo(); loadProjects(); loadChats(); connectLive();
@@ -854,7 +893,7 @@ async function loadNetwork() {
   if (n.os === 'linux') $('#fwCmd').textContent = n.firewall === 'firewalld' ? `sudo firewall-cmd --permanent --add-port=${n.port}/tcp && sudo firewall-cmd --reload` : `sudo ufw allow ${n.port}/tcp`;
   const rows = [];
   const addrs = n.access === 'lan' ? n.addresses.map((a) => [a.address, a.name]) : [];
-  addrs.push(['127.0.0.1', 'nur auf diesem PC']);
+  if (!n.server) addrs.push(['127.0.0.1', 'nur auf diesem PC']);
   for (const [ip, name] of addrs) rows.push(`<div class="net-row"><code>http://${esc(ip)}:${n.port}/v1</code><small>${esc(name)}</small><button class="btn small" data-copy="http://${esc(ip)}:${n.port}/v1">Kopieren</button></div>`);
   rows.push(n.key
     ? `<div class="net-row"><small>API-Key</small><code id="keyVal" data-k="${esc(n.key)}">••••••••••••••••</code><button class="btn small" id="btnShowKey">Zeigen</button><button class="btn small" data-copy="${esc(n.key)}">Kopieren</button></div>`

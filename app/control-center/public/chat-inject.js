@@ -38,6 +38,15 @@
   const CARD_HTML = `<div class="card"><div class="inner"><div class="pic"><div class="blob b1"></div><div class="blob b2"></div><img alt="" hidden><div class="shimmer"></div></div>
     <div class="txt"><div class="t1">Bild wird gemalt …</div><div class="t2"></div><div class="bar"><i></i></div></div></div></div>`;
 
+  // Server-Modus: Bild- und Video-Links im Chat zeigen auf 127.0.0.1 - hier auf die Adresse umbiegen, unter der die Seite laeuft
+  if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) {
+    const RE = /^http:\/\/127\.0\.0\.1:\d+(?=\/bilder\/)/;
+    const fix = () => document.querySelectorAll('[src^="http://127.0.0.1:"],[href^="http://127.0.0.1:"]').forEach((el) => {
+      for (const a of ['src', 'href']) { const v = el.getAttribute(a); if (v && RE.test(v)) el.setAttribute(a, v.replace(RE, location.origin)); }
+    });
+    new MutationObserver(fix).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'href'] }); fix();
+  }
+
   // feste Ebene: Strata-Hinweis, Denkschritte, Grossansicht
   const host = document.createElement('div'); host.id = 'strata-suite-layer';
   const root = host.attachShadow({ mode: 'open' });

@@ -10,6 +10,9 @@ URL="http://127.0.0.1:$PORT"
 ping() { curl -fsS --max-time 2 "$URL/api/ping" 2>/dev/null | grep -q strata-suite; }
 notify() { command -v notify-send >/dev/null 2>&1 && notify-send -i "$CC/public/icon.svg" "Strata Suite" "$1" || echo "$1" >&2; }
 
+if grep -q '"serverMode": *true' "$CC/settings.json" 2>/dev/null; then
+  echo "Hier laeuft die Suite als Systemdienst. Neu starten: sudo systemctl restart strata-suite"; exit 0
+fi
 if ! ping; then
   NODE="$ROOT/tools/node/bin/node"; [ -x "$NODE" ] || NODE="$(command -v node || true)"
   [ -n "$NODE" ] || { notify "Node.js fehlt – bitte den Installer erneut ausführen."; exit 1; }

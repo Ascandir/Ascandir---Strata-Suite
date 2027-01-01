@@ -38,8 +38,9 @@ jobs:
             echo "Tag ${GITHUB_REF_NAME} passt nicht zu VERSION $VER"; exit 1
           fi
           node --check app/control-center/server.js
+          node --check app/control-center/server-mode.js
           node --check app/control-center/public/app.js
-          bash -n linux/install.sh linux/Strata-Suite.sh linux/update.sh linux/Deinstallieren.sh
+          bash -n linux/install.sh linux/Strata-Suite.sh linux/update.sh linux/Deinstallieren.sh linux/install-server.sh linux/dienst.sh app/control-center/tools/ki-server-starter.sh
 
       - name: Bauen
         if: steps.ver.outputs.skip != '1'
