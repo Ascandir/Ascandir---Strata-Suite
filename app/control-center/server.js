@@ -2674,9 +2674,13 @@ if (settings.serverMode) {
   const api = http.createServer(SRV.gateway(strataProxy));
   api.on('error', (e) => log('API-Tor: ' + e.message + ' (Port ' + settings.apiPort + ')'));
   api.listen(settings.apiPort, LISTEN);
-  // Leerlauf: hatte Strata idleStopMin Minuten nichts zu tun, wird es beendet (die naechste Anfrage startet es wieder)
+}
+// Leerlauf (Server-Modus und Desktop): hatte Strata idleStopMin Minuten nichts zu tun, wird es beendet (die naechste Nachricht startet es wieder)
+if (!settings.serverMode && !settings.idleDesktopSet) { settings.idleStopMin = 5; settings.idleDesktopSet = true; saveSettings(); }
+{
   setInterval(async () => {
     const min = Number(settings.idleStopMin) || 0;
+    if (imgWaiting > 0 || strataPausedForImage || strataResuming) return SRV.touch();          // Bilder/Videos zaehlen als Arbeit
     if (!min || servicesOff || SRV.idleMs() < min * 60000 || switching || runningJob('Strata') || runningJob('Modell: ')) return;
     const st = await strataFetch('/status');
     if (!st || st.status !== 200) return;

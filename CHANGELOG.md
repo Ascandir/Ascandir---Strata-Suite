@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.21.3
+- **Strata geht jetzt auch am Desktop im Leerlauf aus** (bisher nur im Server-Modus): nach **5 Minuten** ohne Arbeit wird Strata beendet und der Grafikspeicher ist frei für Spiele. Die nächste Nachricht im Chat startet es von selbst wieder. Bilder und Videos zählen als Arbeit. Einstellbar unter Einstellungen → „Strata im Leerlauf“ (nie / 5 / 10 / 20 / 30 / 60 Minuten)
+
 ## 1.21.2
 - Die längere Wartezeit fürs Bild-Werkzeug wird jetzt auch bei bestehenden Installationen beim Start übernommen
 

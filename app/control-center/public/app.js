@@ -810,13 +810,15 @@ $('#btnServicesOn').onclick = () => api('/api/services/start', {}).then(services
 
 // ------------------------------------------------------------------ KI-Server (Server-Modus)
 async function loadServer() {
-  if (!isServer()) return;
+  $('#idleCardDesk').hidden = isServer();
+  if (!isServer()) { api('/api/server').then((s) => { const sel = $('#idleSelDesk'); if (![...sel.options].some((o) => Number(o.value) === s.idleStopMin)) sel.add(new Option(`nach ${s.idleStopMin} Minuten`, s.idleStopMin)); sel.value = String(s.idleStopMin); }).catch(() => { }); return; }
   let s; try { s = await api('/api/server'); } catch { return; }
   const sel = $('#idleSel'); if (![...sel.options].some((o) => Number(o.value) === s.idleStopMin)) sel.add(new Option(`nach ${s.idleStopMin} Minuten`, s.idleStopMin));
   sel.value = String(s.idleStopMin);
   $('#wakeCmd').textContent = `curl -fsSL http://${s.address}:${s.port}/ki-server-starter.sh | bash`;
   $('#srvMac').textContent = s.mac ? 'MAC-Adresse: ' + s.mac : '';
 }
+$('#idleSelDesk').onchange = (e) => api('/api/server/idle', { minutes: Number(e.target.value) }).then(() => toast('Gespeichert')).catch((x) => toast(x.message, true));
 $('#idleSel').onchange = (e) => api('/api/server/idle', { minutes: Number(e.target.value) }).then(() => toast('Gespeichert')).catch((x) => toast(x.message, true));
 $('#btnCopyWake').onclick = () => navigator.clipboard.writeText($('#wakeCmd').textContent).then(() => toast('Kopiert')).catch((x) => toast(x.message, true));
 $('#btnNewPw').onclick = () => api('/api/server/password', { password: $('#newPw').value }).then(() => { $('#newPw').value = ''; toast('Passwort geändert'); }).catch((x) => toast(x.message, true));
