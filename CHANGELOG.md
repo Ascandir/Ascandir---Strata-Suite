@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.23.0
+- **Neues Bildmodell Z-Image (Base):** der Z-Image-Look, aber das volle, nicht abgekürzte Modell (Turbo ist eine schnelle Kurzfassung davon). Hält sich deutlich genauer an die Beschreibung und beachtet die Negativ-Liste. Langsamer (28 Schritte statt 9), dafür teilt es sich Textverständnis und VAE mit Turbo – nur ~7 GB zusätzlich
+- **Z-Image bekommt Beschreibungen so, wie es sie mag:** Fließtext ohne Abschnitts-Überschriften und ohne Meta-Wörter („masterpiece“, „Unreal Engine“) – so empfiehlt es der offizielle Prompt-Helfer von Z-Image. Die Suite wandelt die gegliederten Beschreibungen automatisch um und nimmt für Z-Image einen eigenen, passenden ChatGPT-Stil-Text
+- Z-Image Turbo mit den offiziellen 9 statt 8 Schritten
+- Skill „Bild-Prompts“: bei Z-Image das Wichtigste zuerst, was fehlen soll positiv beschreiben
+
 ## 1.22.0
 - **Bilderstellung abbrechen:** in der Bild-Animation im Chat gibt es jetzt „⏹ Abbrechen“ (bei mehreren Bildern: alle wartenden gleich mit), ebenso im Tab Modelle → Bildgenerator, solange ein Bild oder Video läuft. Das Bildprogramm wird sofort beendet, der Grafikspeicher freigegeben und Strata danach wieder gestartet; der Agent bekommt Bescheid und versucht es nicht von selbst erneut
 

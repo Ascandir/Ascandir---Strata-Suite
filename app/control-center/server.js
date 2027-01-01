@@ -1041,6 +1041,7 @@ for (const f of Object.values(QWEN_Q)) f.push(hf('unsloth/Qwen-Image-2.1-Turbo-G
 // Bildstile: werden an die Beschreibung angehaengt (das Turbo-Modell laeuft mit CFG 1, Negativ-Prompts wirken dort nicht)
 const IMG_STYLES = {
   chatgpt: { label: 'Wie ChatGPT (Standard)', text: 'ultra-detailed photorealistic fantasy concept art, cinematic fantasy realism, professional AAA fantasy RPG character artwork, Unreal Engine 5 quality, high-end digital painting with photorealistic rendering, lifelike facial features, highly realistic skin texture, physically accurate metallic reflections, detailed leather textures, realistic fabric simulation, intricate embroidery, realistic global illumination, subtle atmospheric haze, cinematic composition, sharp focus on the character, subtle depth of field, exceptionally detailed materials',
+    zimage: 'Photorealistic cinematic fantasy scene rendered with lifelike skin texture and natural facial features, richly detailed fabrics, leather and metalwork with physically accurate reflections, warm directional light with soft shadows, atmospheric depth and a gently blurred background.',
     neg: 'low quality, low resolution, blurry, cartoon, anime, illustration, stylized proportions, exaggerated anatomy, plastic skin, plastic armor, incorrect hands, deformed fingers, extra fingers, missing fingers, extra limbs, duplicate limbs, malformed anatomy, distorted face, bad proportions, cropped head, cropped feet, floating objects, text, watermark, signature, logo, oversaturated colors, flat lighting, excessive bloom, unrealistic reflections, flat background' },
   foto: { label: 'Foto', text: 'photorealistic photograph, natural lighting, 35mm lens, shallow depth of field, realistic textures, high detail', neg: 'painting, illustration, anime, cartoon, 3d render, plastic skin' },
   fantasy: { label: 'Fantasy-Gemälde', text: 'epic fantasy painting, detailed digital art, dramatic lighting, painterly brushwork, rich atmosphere' },
@@ -1070,8 +1071,17 @@ const IMG_MODELS = {
     speed: 'schnell', vram: 9000,
     files: { diffusion: ['z-image-turbo', 'z_image_turbo-Q8_0.gguf', 6577440704, null, hf('leejet/Z-Image-Turbo-GGUF', 'z_image_turbo-Q8_0.gguf')],
       llm: ['z-image-turbo', 'Qwen3-4B-Instruct-2507-Q8_0.gguf', 4280405600, null, hf('unsloth/Qwen3-4B-Instruct-2507-GGUF', 'Qwen3-4B-Instruct-2507-Q8_0.gguf')], vae: FLUX_AE },
-    args: (f) => ['--diffusion-model', f.diffusion, '--llm', f.llm, '--vae', f.vae, '--steps', '8', '--cfg-scale', '1.0', '--sampling-method', 'euler'],
+    args: (f) => ['--diffusion-model', f.diffusion, '--llm', f.llm, '--vae', f.vae, '--steps', '9', '--cfg-scale', '1.0', '--sampling-method', 'euler'],
     negative: false, prompts: 'natürlich', hiresSteps: 8, family: 'zimage',
+  },
+  zimagebase: {
+    label: 'Z-Image (Base)', uncensored: true, license: 'Apache 2.0 (frei, auch kommerziell)',
+    info: 'Der Z-Image-Look, aber das volle, nicht abgekürzte Modell: hält sich deutlich genauer an die Beschreibung und beachtet, was NICHT ins Bild soll (Negativ-Liste). Langsamer (28 Schritte, etwa 3–5× so lange wie Turbo). Teilt sich Textverständnis und VAE mit Z-Image Turbo (nur +7 GB, wenn Turbo schon da ist).',
+    speed: 'gründlich', vram: 9500, family: 'zimage', recommended: false,
+    files: { diffusion: ['z-image-base', 'z-image-Q8_0.gguf', 7224707136, null, hf('unsloth/Z-Image-GGUF', 'z-image-Q8_0.gguf')],
+      llm: ['z-image-turbo', 'Qwen3-4B-Instruct-2507-Q8_0.gguf', 4280405600, null, hf('unsloth/Qwen3-4B-Instruct-2507-GGUF', 'Qwen3-4B-Instruct-2507-Q8_0.gguf')], vae: FLUX_AE },
+    args: (f) => ['--diffusion-model', f.diffusion, '--llm', f.llm, '--vae', f.vae, '--steps', '28', '--cfg-scale', '4.0', '--sampling-method', 'euler'],
+    negative: true, prompts: 'natürlich', hiresSteps: 20, hiresStrength: 0.35,
   },
   qwenedit: {
     label: 'Qwen-Image-Edit 2511', uncensored: false, license: 'Apache 2.0 (frei, auch kommerziell)', edit: true,
@@ -1616,7 +1626,11 @@ async function generateImageNow(b, gen = imgCancelGen) {
   if (!sdExe() || !modelReady(m)) throw new Error(`Das Bildmodell ${m.label} ist noch nicht installiert (Suite → Tab Modelle → Bildgenerator).`);
   const prompt = String(b.prompt || '').trim().slice(0, 4000); if (!prompt) throw new Error('Bildbeschreibung fehlt');
   const style = IMG_STYLES[b.style] ? b.style : (IMG_STYLES[settings.imageStyle] ? settings.imageStyle : 'chatgpt');
-  let fullPrompt = IMG_STYLES[style].text && (!m.edit || b.style) ? `${prompt.replace(/[\s.,;]+$/, '')}. Style: ${IMG_STYLES[style].text}` : prompt;
+  // Z-Image mag Fliesstext ohne Ueberschriften und ohne Meta-Woerter ("masterpiece", "Unreal Engine") - so empfiehlt es sein eigener Prompt-Helfer
+  const zi = m.family === 'zimage';
+  const promptFor = zi ? prompt.replace(/^\s*[A-Z][A-Z0-9 /&-]{2,40}:\s*/gm, '').replace(/\s*\n+\s*/g, ' ').trim() : prompt;
+  const styleText = zi ? (IMG_STYLES[style].zimage || IMG_STYLES[style].text) : IMG_STYLES[style].text;
+  let fullPrompt = styleText && (!m.edit || b.style) ? `${promptFor.replace(/[\s.,;]+$/, '')}. ${zi ? '' : 'Style: '}${styleText}` : promptFor;
   // Groesse: ohne Angabe im gewaehlten Format in 2K (laengste Seite 2048). Die Modelle sind auf ~1 Megapixel trainiert -
   // darum erst in 1 MP malen und dann mit einem zweiten, leichten Durchgang auf 2K vergroessern (wie "Hires fix").
   const r32 = (v) => Math.max(256, Math.min(3072, Math.round(v / 32) * 32));
