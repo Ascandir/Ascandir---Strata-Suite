@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.2
+- **Bilder in den Chat legen:** Qwen4-35B-A3B (alle Varianten, auch die unzensierten) und Qwen3.8-Flash-Next haben einen eingebauten Bildleser – der Chat wusste das bisher nicht und hat Bilder abgelehnt. Jetzt kannst du Bilder anhängen (Büroklammer/＋ oder reinziehen) und z. B. fragen „was ist auf dem Bild?“ oder „mach mir so einen Charakter“
+
 ## 1.12.1
 - **„Wie ChatGPT“ noch näher an ChatGPT:** statt gemalter Optik jetzt fotorealistisch gerenderte Fantasy-Szene – echte Hautstruktur, einzelne Haarsträhnen, scharfe Filigran-Metallarbeiten, Low-Key-Kinolicht, Filmlook mit Farbgrading, feines Filmkorn, durchgehend scharf statt verschwommenem Hintergrund. Die Negativ-Liste hält jetzt auch den weichen „Digital Painting“-Look fern
 - **Chroma1-HD gründlicher:** 40 statt 30 Schritte, etwas stärkere Führung (CFG 4,5) und ein kräftigerer 2K-Durchgang, der mehr Details hinzufügt statt nur zu vergrößern (dauert dafür länger)

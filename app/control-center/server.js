@@ -544,7 +544,12 @@ function normalizeOcConfig(cfg) {
   if (list.length) {
     const lim = settings.strataLimit || { context: 32768, output: 8192 };
     const models = {};
-    for (const x of list) models[chatId(x.family, x.model)] = { name: chatModelLabel(x.family, x.model), tool_call: true, limit: { context: lim.context, output: lim.output } };
+    for (const x of list) {
+      // Qwen4-35B-A3B und Qwen3.8-Flash-Next haben einen Bildleser (Strata laedt ihn mit, "Read pictures" ist Standard) - dann darf man Bilder in den Chat legen
+      const vision = /^(qwen4|qwen$)/i.test(x.family || '');
+      models[chatId(x.family, x.model)] = Object.assign({ name: chatModelLabel(x.family, x.model), tool_call: true, limit: { context: lim.context, output: lim.output } },
+        vision ? { attachment: true, modalities: { input: ['text', 'image'], output: ['text'] } } : {});
+    }
     if (!cfg.provider) cfg.provider = {};
     cfg.provider.strata = { npm: '@ai-sdk/openai-compatible', name: 'Strata (local)',
       options: { baseURL: `http://127.0.0.1:${settings.port}/strata-proxy/v1`, apiKey: 'strata-suite', timeout: 900000 }, models };
