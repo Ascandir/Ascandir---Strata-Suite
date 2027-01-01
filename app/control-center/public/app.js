@@ -623,10 +623,10 @@ async function loadImages() {
   $('#imgState').textContent = s.installing ? 'wird installiert …' : s.ready ? (s.inChat ? `✅ ${s.modelLabel} · im Chat aktiv` : `${s.modelLabel} · im Chat aus`) : 'noch kein Bildmodell installiert';
   $('#imgReady').hidden = !s.models.some((m) => m.installed);
   $('#imgModels').innerHTML = s.models.map((m) => {
-    const badges = [m.active && m.installed ? '<span class="badge ok">aktiv</span>' : '', m.recommended ? '<span class="badge info">empfohlen</span>' : '',
+    const badges = [m.active && m.installed ? '<span class="badge ok">aktiv</span>' : '', m.recommended ? '<span class="badge info">empfohlen</span>' : '', m.edit ? '<span class="badge info">Charakter-Treue</span>' : '',
       m.uncensored ? '<span class="badge uncens">unzensiert</span>' : '', m.custom ? '<span class="badge">eigenes</span>' : '', `<span class="badge">${esc(m.speed)}</span>`].join(' ');
     const btns = m.installing ? '<span class="muted">lädt …</span>'
-      : m.installed ? `${m.active ? '' : `<button class="btn small primary" data-imguse="${m.id}">Verwenden</button>`}<button class="btn small ghost" data-imgdel="${m.id}" data-gb="${m.sizeGb || ''}" data-label="${esc(m.label)}">Löschen</button>`
+      : m.installed ? `${m.active || m.edit ? (m.edit ? '<span class="badge">automatisch bei Referenzbildern</span>' : '') : `<button class="btn small primary" data-imguse="${m.id}">Verwenden</button>`}<button class="btn small ghost" data-imgdel="${m.id}" data-gb="${m.sizeGb || ''}" data-label="${esc(m.label)}">Löschen</button>`
       : `<button class="btn small primary" data-imginst="${m.id}" data-gb="${m.sizeGb || ''}" data-label="${esc(m.label)}">⬇ Installieren${m.sizeGb ? ' · ' + m.sizeGb + ' GB' : ''}</button>${m.custom ? `<button class="btn small ghost" data-imgdel="${m.id}" data-gb="" data-label="${esc(m.label)}">Entfernen</button>` : ''}`;
     return `<div class="img-model${m.active && m.installed ? ' active' : ''}"><div><b>${esc(m.label)}</b> ${badges}<br><small class="muted">${esc(m.info)}</small><br><small class="muted">Lizenz: ${esc(m.license)}${m.url ? ` · <a href="${esc(m.url)}" target="_blank" rel="noopener">Modellseite</a>` : ''}</small></div><div class="img-model-btns">${btns}</div></div>`;
   }).join('');
@@ -639,6 +639,16 @@ async function loadImages() {
     const v = await dialog(`<h2>${esc(b.dataset.label)} löschen?</h2><p class="muted">Die Modelldateien${b.dataset.gb ? ' (ca. ' + esc(b.dataset.gb) + ' GB)' : ''} werden endgültig von der Platte gelöscht. Dateien, die ein anderes installiertes Bildmodell auch braucht, bleiben. Deine Bilder bleiben natürlich.</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
     if (v === 'ok') api('/api/images/delete', { model: b.dataset.imgdel }).then((r) => { toast(`Gelöscht – ${r.freedGb} GB frei`); loadImages(); }).catch((e) => toast(e.message, true));
   });
+  api('/api/characters').then((cs) => {
+    $('#charList').innerHTML = cs.map((c) => `<div class="img-model"><div style="display:flex;gap:10px;align-items:center">${c.images.map((u) => `<img src="${u}" data-lb="${u}" style="width:52px;height:52px;object-fit:cover;border-radius:8px;cursor:zoom-in">`).join('')}
+        <div><b>${esc(c.name)}</b><br><small class="muted">${esc((c.description || 'keine Beschreibung').slice(0, 160))}${(c.description || '').length > 160 ? ' …' : ''}</small></div></div>
+        <div class="img-model-btns"><button class="btn small ghost" data-chardel="${esc(c.name)}">Löschen</button></div></div>`).join('') || '<small class="muted">Noch keine Charaktere.</small>';
+    $$('#charList [data-lb]').forEach((i) => i.onclick = () => openLightbox(i.dataset.lb));
+    $$('#charList [data-chardel]').forEach((b) => b.onclick = async () => {
+      const v = await dialog(`<h2>Charakter „${esc(b.dataset.chardel)}“ löschen?</h2><p class="muted">Beschreibung und Referenzbilder werden endgültig gelöscht. Erzeugte Bilder bleiben.</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
+      if (v === 'ok') api('/api/characters/delete', { name: b.dataset.chardel }).then(loadImages).catch((e) => toast(e.message, true));
+    });
+  }).catch(() => { });
   const chroma = s.models.find((m) => m.id === 'chroma');
   $('#chromaQRow').hidden = !(chroma && chroma.installed); $('#chromaQuality').value = s.chromaQuality || 'max';
   $('#loraFamily').innerHTML = '<option value="">Modell: automatisch</option>' + s.loraFamilies.map((f) => `<option value="${f.id}">${esc(f.label)}</option>`).join('');

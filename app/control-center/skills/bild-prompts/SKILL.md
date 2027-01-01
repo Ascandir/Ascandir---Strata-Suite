@@ -62,6 +62,17 @@ Für Karten: `top-down view`, klare Wege und Räume, `format` quer.
 - Nenn darunter in einem Satz auf Deutsch, was zu sehen ist, und biete eine Änderung an.
 - Merk dir **seed** und **Beschreibung** jedes Bildes.
 
+## Gleiche Figur, gleiches Gesicht (Charaktere)
+Bildmodelle malen bei jedem Bild ein neues Gesicht – auch mit gleicher Beschreibung. Dafür gibt es **Charaktere** und das Bearbeitungsmodell **Qwen-Image-Edit 2511** (`qwenedit`), das eine Figur nach Referenzbildern gleich hält.
+1. **Charakter festhalten:** Gefällt Tim ein Bild einer wiederkehrenden Figur (sein D&D-Charakter, eine NSC), biete an, sie zu speichern – und speichere nur, wenn er ja sagt: `charakter_speichern` mit `name`, `beschreibung` (feste englische Beschreibung des Aussehens, 60–120 Wörter: Alter, Gesicht, Haare, Augen, Körperbau, Narben/Tattoos, typische Kleidung) und `bild: "letztes"` oder `"anhang"`. Bestes Referenzbild: Gesicht gut sichtbar, von vorn oder leicht seitlich. Bis zu 3 Bilder (z. B. Gesicht nah + Ganzkörper).
+2. **Neues Bild derselben Figur:** `bild_erzeugen` mit `charakter: "Name"`.
+   - Ist `qwenedit` installiert, malt es automatisch damit. `prompt` ist dann eine **Anweisung auf Englisch**: "Show the same person from image 1 …" + die neue Szene mit den Abschnitten aus Punkt 2 (Kleidung, Pose, Ort, Licht) + am Ende "Keep the face, hair, eye color, skin tone and body proportions exactly the same as in image 1."
+   - Ohne `qwenedit` hilft nur die gespeicherte Beschreibung (die Suite setzt sie vorne ein) – das Gesicht ähnelt dann, ist aber nicht gleich. Sag Tim, dass Qwen-Image-Edit das löst.
+3. **Chroma-Look UND gleiches Gesicht** (wenn Tim die Chroma-Optik will): zwei Schritte.
+   a) Chroma malt die neue Szene: `bild_erzeugen` mit `charakter: "Name"` **und `modell: "chroma"`** (dann ohne Referenzbilder, nur mit Beschreibung).
+   b) Gesicht angleichen: `bild_erzeugen` mit `referenzen: ["letztes", "charakter:Name"]` und `prompt`: "Replace the face and hair of the person in image 1 with the face and hair of the person in image 2. Keep everything else in image 1 exactly the same: pose, clothing, armor, background, lighting and style."
+4. Mehrere Figuren in einem Bild: `referenzen: ["charakter:A", "charakter:B"]` und im prompt "the man from image 1 and the woman from image 2 …".
+
 ## 5. Nachbessern und Bilder anpassen
 - **Tim will ein vorhandenes Bild ändern, aber das meiste soll gleich bleiben** (ein angehängtes Bild, z. B. von ChatGPT, oder ein Bild von dir): nimm `vorlage`:
   - Bild, das Tim in den Chat gelegt hat → `vorlage: "anhang"`; dein letztes Bild → `vorlage: "letztes"` (oder die Adresse des Bildes aus dem Chat)

@@ -1062,6 +1062,18 @@ const IMG_MODELS = {
     args: (f) => ['--diffusion-model', f.diffusion, '--llm', f.llm, '--vae', f.vae, '--steps', '8', '--cfg-scale', '1.0', '--sampling-method', 'euler'],
     negative: false, prompts: 'natürlich', hiresSteps: 8, family: 'zimage',
   },
+  qwenedit: {
+    label: 'Qwen-Image-Edit 2511', uncensored: false, license: 'Apache 2.0 (frei, auch kommerziell)', edit: true,
+    info: 'Für Charakter-Treue: malt dieselbe Figur (Gesicht, Haare, Kleidung) nach Referenzbildern in neuen Szenen, Posen und Outfits, oder gleicht das Gesicht in einem anderen Bild an. Arbeitet immer mit Referenzbild. Zurückhaltend bei Nacktheit. Etwa 2–4 Minuten pro Bild.',
+    speed: 'gründlich', vram: 11000, size: 1024, noHires: true, family: 'qwenedit',
+    files: { diffusion: ['qwen-image-edit-2511', 'qwen-image-edit-2511-Q4_K_M.gguf', 12842830432, null, hf('unsloth/Qwen-Image-Edit-2511-GGUF', 'qwen-image-edit-2511-Q4_K_M.gguf')],
+      llm: ['qwen-image-edit-2511', 'Qwen2.5-VL-7B-Instruct.Q8_0.gguf', 8098524160, null, hf('mradermacher/Qwen2.5-VL-7B-Instruct-GGUF', 'Qwen2.5-VL-7B-Instruct.Q8_0.gguf')],
+      vision: ['qwen-image-edit-2511', 'Qwen2.5-VL-7B-Instruct.mmproj-Q8_0.gguf', 853119712, null, hf('mradermacher/Qwen2.5-VL-7B-Instruct-GGUF', 'Qwen2.5-VL-7B-Instruct.mmproj-Q8_0.gguf')],
+      vae: ['qwen-image-edit-2511', 'qwen_image_vae.safetensors', 253806246, null, hf('Comfy-Org/Qwen-Image_ComfyUI', 'split_files/vae/qwen_image_vae.safetensors')] },
+    args: (f) => ['--diffusion-model', f.diffusion, '--llm', f.llm, '--llm_vision', f.vision, '--vae', f.vae, '--backend', 'te=cpu', '--model-args', 'qwen_image_zero_cond_t=true',
+      '--cfg-scale', '2.5', '--sampling-method', 'euler', '--flow-shift', '3', '--steps', '30'],
+    negative: false, prompts: 'anweisung',
+  },
   qwen: {
     label: 'Qwen-Image 2.1 Turbo', uncensored: false, license: 'Qwen Research License (privat ok, nicht kommerziell)',
     info: 'Das bisherige Modell: sehr gut bei Text im Bild, Logos und sauberen Illustrationen, schnell (8 Schritte). Hat einen Inhaltsfilter.',
@@ -1107,7 +1119,7 @@ const sdExe = () => findFile(P.imgEngine, IS_WIN ? 'sd-cli.exe' : 'sd-cli', 3);
 // alte Ablage (bis 1.8.1 lagen die Qwen-Dateien direkt in modelle/bild/qwen-image-2.1-turbo) bleibt gleich - passt schon
 function imageState() {
   const act = activeImgModel(), exe = sdExe();
-  const models = allImgModels().map((m) => ({ id: m.id, label: m.label, uncensored: m.uncensored, recommended: !!m.recommended, custom: !!m.custom, license: m.license, info: m.info, speed: m.speed,
+  const models = allImgModels().map((m) => ({ id: m.id, edit: !!m.edit, label: m.label, uncensored: m.uncensored, recommended: !!m.recommended, custom: !!m.custom, license: m.license, info: m.info, speed: m.speed,
     url: m.url || null, kind: m.kind || null, installed: modelReady(m), sizeGb: modelBytes(m) ? Math.round(modelBytes(m) / 1e8) / 10 : null, active: m.id === act.id,
     installing: !!runningJob('Bildmodell ' + m.label) }));
   return { engine: !!exe, model: act.id, modelLabel: act.label, ready: !!exe && modelReady(act), models, quant: QWEN_Q[settings.imageQuant] ? settings.imageQuant : 'Q8_0',
@@ -1163,7 +1175,7 @@ async function installImageModel(id, say, use = true) {
     const old = path.join(P.imgModels, 'gemeinsam', 't5-v1_1-xxl-encoder-Q8_0.gguf'); if (exists(old)) { fs.rmSync(old, { force: true }); say('Alte, kleinere Textdatei von Chroma entfernt (5 GB frei).'); }
   }
   if (m.custom) { const c = customModels().find((x) => x.id === id); if (c && !c.bytes) { c.bytes = fs.statSync(imgPath(m.files.model)).size; saveSettings(); } }
-  if (use) { settings.imageModel = id; saveSettings(); }
+  if (use && !m.edit) { settings.imageModel = id; saveSettings(); }
   if (!mcpServers(readJson(P.ocJson, {})).bilder) {
     imagesToChat(true); ensureImageRules();
     await installSkillPkg('bild-prompts', { inline: 'bild-prompts' }, say, 'Bild-Prompts wie ChatGPT');
@@ -1301,6 +1313,7 @@ Wenn Tim ein Bild haben will („mal mir …“, „erstelle ein Bild von …“
 - **Lade vorher den Skill „bild-prompts“** und folge ihm: Wunsch wie ChatGPT in eine ausführliche englische Beschreibung umschreiben, Format wählen, Bild mit dem zurückgegebenen Markdown zeigen.
 - **Nachbessern / Bild anpassen:** soll das meiste gleich bleiben, mit **vorlage** arbeiten („letztes“ für dein letztes Bild, „anhang“ für ein Bild, das Tim in den Chat gelegt hat) und passender **staerke** – Einzelheiten im Skill. Sonst letzte Beschreibung nehmen, nur das Gewünschte ändern, **denselben seed** und **dasselbe modell** benutzen.
 - **Bildmodell:** Ohne Angabe gilt Tims Standard aus der Suite. Will Tim ein anderes („nimm Chroma“, „mach das mit Z-Image“), gib es im Feld **modell** an – welche installiert sind, steht in der Werkzeugbeschreibung.
+- **Gleiche Figur / gleiches Gesicht:** für wiederkehrende Figuren gibt es Charaktere (Werkzeuge **charakter_speichern**, **charaktere_liste**, Feld **charakter** bzw. **referenzen**) – Ablauf im Skill.
 - Ein Bild dauert je nach Modell 20 Sekunden bis 3 Minuten; läuft Strata gerade, pausiert die Suite es dafür kurz. Sag Tim das, wenn er fragt, warum es dauert.
 ${IMG_RULES_MARK}-ende
 `);
@@ -1391,21 +1404,61 @@ async function resolveInitImage(v) {
   v = String(v || '').trim(); if (!v) return null;
   if (/^(anhang|attachment|upload)$/i.test(v)) { const f = await lastAttachment(); if (!f) throw new Error('Im Chat ist kein angehängtes Bild zu finden. Tim soll das Bild bitte als PNG oder JPG anhängen.'); return f; }
   if (/^(letztes|last|vorheriges)$/i.test(v)) { const r = recentImages(1)[0]; if (!r) throw new Error('Es gibt noch kein erzeugtes Bild.'); v = r.url; }
-  const m = v.match(/\/bilder\/(.+\.png)$/i);
+  const m = v.match(/\/bilder\/(.+\.(?:png|jpe?g))$/i);
   if (m) { const f = path.join(P.pictures, path.normalize(decodeURIComponent(m[1])).replace(/^([\\/]|\.\.)+/, '')); if (f.startsWith(P.pictures + path.sep) && exists(f)) return f; }
   if (path.isAbsolute(v) && exists(v) && /\.(png|jpe?g)$/i.test(v)) return v;
   throw new Error('Vorlage nicht gefunden: ' + v + ' (erlaubt: "anhang", "letztes" oder die Adresse eines Bildes aus dem Chat)');
+}
+// ---- Charaktere: Name + Beschreibung + Referenzbilder, damit dieselbe Figur immer gleich aussieht
+function characters() { return Array.isArray(settings.characters) ? settings.characters : []; }
+const charDir = (name) => path.join(P.pictures, 'Charaktere', safeName(name));
+function findCharacter(name) { const n = String(name || '').trim().toLowerCase(); return characters().find((c) => c.name.toLowerCase() === n) || characters().find((c) => c.name.toLowerCase().includes(n) && n.length >= 3); }
+function charImages(c) { return (c.images || []).map((f) => path.join(charDir(c.name), f)).filter(exists); }
+async function saveCharacter(b) {
+  const name = String(b.name || '').trim().slice(0, 40); if (!name) throw new Error('Name fehlt');
+  let c = findCharacter(name); const isNew = !c || c.name.toLowerCase() !== name.toLowerCase();
+  if (isNew) { c = { name, description: '', images: [] }; settings.characters = characters().concat([c]); }
+  if (b.description) c.description = String(b.description).trim().slice(0, 2500);
+  if (b.image) {
+    const src = await resolveInitImage(b.image); fs.mkdirSync(charDir(c.name), { recursive: true });
+    const f = `ref-${Date.now().toString(36)}${path.extname(src).toLowerCase() === '.jpg' || path.extname(src).toLowerCase() === '.jpeg' ? '.jpg' : '.png'}`;
+    fs.copyFileSync(src, path.join(charDir(c.name), f));
+    if (b.replace) c.images = []; c.images = (c.images || []).concat([f]).slice(-3);             // hoechstens 3 Referenzbilder
+  }
+  saveSettings();
+  return { ok: true, name: c.name, description: c.description, images: c.images.length };
+}
+async function resolveRefs(list) {
+  const out = [];
+  for (const v of (Array.isArray(list) ? list : list ? [list] : []).slice(0, 4)) {
+    const m = String(v).match(/^(?:charakter|character):\s*(.+)$/i);
+    if (m) { const c = findCharacter(m[1]); if (!c) throw new Error(`Charakter "${m[1]}" ist nicht gespeichert.`); out.push(...charImages(c)); }
+    else out.push(await resolveInitImage(v));
+  }
+  return [...new Set(out)].slice(0, 3);
 }
 // aktueller Stand fuer die Statusleiste im Chat
 let imgState = { state: 'idle' }, strataPausedForImage = false;
 function imgStatus(patch) { imgState = Object.assign({}, imgState, patch); broadcast({ type: 'image', s: imgState }); }
 async function generateImageNow(b) {
-  const m = b.model ? (imgModel(b.model) || allImgModels().find((x) => x.label.toLowerCase().includes(String(b.model).toLowerCase()))) : activeImgModel();
+  let m = b.model ? (imgModel(b.model) || allImgModels().find((x) => x.label.toLowerCase().includes(String(b.model).toLowerCase()))) : activeImgModel();
   if (!m) throw new Error(`Unbekanntes Bildmodell "${b.model}". Installiert: ${allImgModels().filter(modelReady).map((x) => x.id + ' (' + x.label + ')').join(', ') || 'keins'}`);
+  // Charakter: Beschreibung und Referenzbilder aus der Charakter-Liste
+  const ch = b.character ? findCharacter(b.character) : null;
+  if (b.character && !ch) throw new Error(`Charakter "${b.character}" ist nicht gespeichert. Gespeichert: ${characters().map((c) => c.name).join(', ') || 'keiner'}`);
+  let refs = await resolveRefs(b.refs);
+  let switched = null;
+  if (ch && charImages(ch).length && (refs.length || (imgModel('qwenedit') && modelReady(imgModel('qwenedit')) && !b.model))) refs = [...new Set(refs.concat(charImages(ch)))].slice(0, 3);
+  if (refs.length && !m.edit) {
+    const ed = imgModel('qwenedit');
+    if (!ed || !modelReady(ed)) throw new Error('Für Referenzbilder (gleiches Gesicht, gleiche Figur) braucht es das Bildmodell Qwen-Image-Edit 2511 – Tim kann es unter Modelle → Bildgenerator installieren.');
+    switched = m.label; m = ed;
+  }
+  if (m.edit && !refs.length) throw new Error(`${m.label} braucht mindestens ein Referenzbild (referenzen oder charakter).`);
   if (!sdExe() || !modelReady(m)) throw new Error(`Das Bildmodell ${m.label} ist noch nicht installiert (Suite → Tab Modelle → Bildgenerator).`);
   const prompt = String(b.prompt || '').trim().slice(0, 4000); if (!prompt) throw new Error('Bildbeschreibung fehlt');
   const style = IMG_STYLES[b.style] ? b.style : (IMG_STYLES[settings.imageStyle] ? settings.imageStyle : 'chatgpt');
-  const fullPrompt = IMG_STYLES[style].text ? `${prompt.replace(/[\s.,;]+$/, '')}. Style: ${IMG_STYLES[style].text}` : prompt;
+  let fullPrompt = IMG_STYLES[style].text && (!m.edit || b.style) ? `${prompt.replace(/[\s.,;]+$/, '')}. Style: ${IMG_STYLES[style].text}` : prompt;
   // Groesse: ohne Angabe im gewaehlten Format in 2K (laengste Seite 2048). Die Modelle sind auf ~1 Megapixel trainiert -
   // darum erst in 1 MP malen und dann mit einem zweiten, leichten Durchgang auf 2K vergroessern (wie "Hires fix").
   const r32 = (v) => Math.max(256, Math.min(3072, Math.round(v / 32) * 32));
@@ -1414,8 +1467,8 @@ async function generateImageNow(b) {
   const natural = small ? { hoch: [512, 768], quer: [768, 512], quadrat: [512, 512] }[fmt] : { hoch: [832, 1216], quer: [1216, 832], quadrat: [1024, 1024] }[fmt];
   let tw, th;
   const init = await resolveInitImage(b.init);
-  const initSize = init ? imageSize(init) : null;
-  if (initSize && !(parseInt(b.width, 10) > 0)) {       // Vorlage: gleiches Seitenverhaeltnis, Groesse wie gewohnt (2K)
+  const initSize = init ? imageSize(init) : (refs.length && !b.format ? imageSize(refs[0]) : null);
+  if (initSize && !(parseInt(b.width, 10) > 0) && !m.noHires) {       // Vorlage: gleiches Seitenverhaeltnis, Groesse wie gewohnt (2K)
     const k = ((b.quality || settings.imageQuality) === 'normal' || small ? Math.sqrt((small ? 512 * 512 : 1024 * 1024) / (initSize.w * initSize.h)) : 2048 / Math.max(initSize.w, initSize.h));
     tw = r32(initSize.w * k); th = r32(initSize.h * k);
   } else if (parseInt(b.width, 10) > 0 && parseInt(b.height, 10) > 0) { tw = r32(parseInt(b.width, 10)); th = r32(parseInt(b.height, 10)); }
@@ -1423,10 +1476,13 @@ async function generateImageNow(b) {
   else if ((b.quality || settings.imageQuality) === 'normal' || small) { [tw, th] = natural; }
   else { const k = 2048 / Math.max(...natural); tw = r32(natural[0] * k); th = r32(natural[1] * k); }
   const basePx = small ? 512 * 512 : 1024 * 1024;
+  if (m.noHires && !(parseInt(b.width, 10) > 0)) {                 // Bearbeitungsmodell: in ~1 MP im Seitenverhaeltnis der Referenz
+    const src = initSize || { w: natural[0], h: natural[1] }; const k = Math.sqrt(1024 * 1024 / (src.w * src.h)); tw = r32(src.w * k); th = r32(src.h * k);
+  }
   let w = tw, h = th, hires = false;
   // mit Vorlage direkt in der Zielgroesse: der Bildaufbau kommt aus der Vorlage (keine doppelten Koerper) und ein
   // zweiter 2K-Durchgang wuerde das Bild nur noch weiter von der Vorlage wegbringen
-  if (!init && tw * th > basePx * 1.4) { const k = Math.sqrt(basePx / (tw * th)); w = Math.max(256, Math.round(tw * k / 64) * 64); h = Math.max(256, Math.round(th * k / 64) * 64); hires = true; }
+  if (!init && !m.noHires && tw * th > basePx * 1.4) { const k = Math.sqrt(basePx / (tw * th)); w = Math.max(256, Math.round(tw * k / 64) * 64); h = Math.max(256, Math.round(th * k / 64) * 64); hires = true; }
   const seed = Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : Math.floor(Math.random() * 2147483647);
   const n = Math.max(1, Math.min(4, parseInt(b.n, 10) || 1));
   const t0 = Date.now();
@@ -1451,7 +1507,8 @@ async function generateImageNow(b) {
   let maskFile = null;
   if (boxes) { maskFile = path.join(P.temp, 'bild-maske.png'); writeMask(maskFile, tw, th, boxes); }
   const lo = loraArgs(m);
-  const args = m.args(fp).concat(lo.args, ['-p', fullPrompt + lo.prompt], neg ? ['-n', neg] : [], init ? ['-i', init, '--strength', String(strength)] : [], maskFile ? ['--mask', maskFile] : [], [
+  if (ch && ch.description && !m.edit) fullPrompt = ch.description + '\n' + fullPrompt;     // gleiche Figur: feste Beschreibung vorneweg
+  const args = m.args(fp).concat(lo.args, refs.flatMap((r) => ['-r', r]), ['-p', fullPrompt + lo.prompt], neg ? ['-n', neg] : [], init ? ['-i', init, '--strength', String(strength)] : [], maskFile ? ['--mask', maskFile] : [], [
     '-W', String(w), '-H', String(h), '-s', String(seed), '-o', out,
     '--preview', 'proj', '--preview-path', previewFile, '--preview-interval', '2'],
     hires ? ['--hires', '--hires-width', String(tw), '--hires-height', String(th), '--hires-upscaler', 'Lanczos', '--hires-denoising-strength', String(m.hiresStrength || 0.35), '--hires-steps', String(m.hiresSteps || 12)] : [], [
@@ -1484,11 +1541,11 @@ async function generateImageNow(b) {
   const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.chatPort}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
   imgStatus({ state: 'done', images: images.map((x) => ({ url: x.url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '') })), seconds: secs });
   log(`Bild fertig in ${secs} s: ${files.join(', ')}`);
-  return { ok: true, loras: lo.used || [], edited: init ? path.basename(init) : null, strength: init ? strength : null, area: boxes, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: secs, images, pausedStrata: paused };
+  return { ok: true, refs: refs.map((r) => path.basename(r)), switchedFrom: switched, character: ch ? ch.name : null, loras: lo.used || [], edited: init ? path.basename(init) : null, strength: init ? strength : null, area: boxes, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: secs, images, pausedStrata: paused };
 }
 function recentImages(limit = 60) {
   const out = [];
-  for (const d of listDirs(P.pictures).sort().reverse()) {
+  for (const d of listDirs(P.pictures).filter((x) => x !== 'Charaktere').sort().reverse()) {
     let fsx = []; try { fsx = fs.readdirSync(path.join(P.pictures, d)).filter((f) => f.endsWith('.png')).sort().reverse(); } catch { }
     for (const f of fsx) { out.push({ name: f, url: `/bilder/${encodeURIComponent(d)}/${encodeURIComponent(f)}` }); if (out.length >= limit) return out; }
   }
@@ -2211,9 +2268,16 @@ const routes = {
     const m = imgModel(b.model || activeImgModel().id); if (!m) throw new Error('Unbekanntes Bildmodell');
     return jobStart('Bildmodell ' + m.label, (say) => installImageModel(m.id, say, b.use !== false));
   },
-  'POST /api/images/use': async (b) => { const m = imgModel(b.model); if (!m) throw new Error('Unbekanntes Bildmodell'); if (!modelReady(m)) throw new Error(m.label + ' ist noch nicht installiert'); settings.imageModel = m.id; saveSettings(); return { ok: true }; },
+  'POST /api/images/use': async (b) => { const m = imgModel(b.model); if (!m) throw new Error('Unbekanntes Bildmodell'); if (m.edit) throw new Error(m.label + ' arbeitet nur mit Referenzbildern und wird automatisch benutzt – es kann nicht Standard sein.'); if (!modelReady(m)) throw new Error(m.label + ' ist noch nicht installiert'); settings.imageModel = m.id; saveSettings(); return { ok: true }; },
   'POST /api/images/delete': async (b) => deleteImageModel(b.model),
   'POST /api/images/custom': async (b) => { const c = await addCustomModel(b); return Object.assign({ model: c }, await jobStart('Bildmodell ' + c.label, (say) => installImageModel(c.id, say, true))); },
+  'GET /api/characters': async () => characters().map((c) => ({ name: c.name, description: c.description, images: (c.images || []).map((f) => '/bilder/Charaktere/' + encodeURIComponent(safeName(c.name)) + '/' + f) })),
+  'POST /api/characters/save': async (b) => saveCharacter(b),
+  'POST /api/characters/delete': async (b) => {
+    const c = findCharacter(b.name); if (!c) return { ok: true };
+    try { fs.rmSync(charDir(c.name), { recursive: true, force: true }); } catch { }
+    settings.characters = characters().filter((x) => x !== c); saveSettings(); return { ok: true };
+  },
   'POST /api/images/chroma-quality': async (b) => { settings.chromaQuality = b.quality === 'standard' ? 'standard' : 'max'; saveSettings(); return { ok: true }; },
   'POST /api/images/lora/add': async (b) => { const l = await addLora(b); return Object.assign({ lora: l }, await jobStart('LoRA ' + l.label, (say) => installLora(l.id, say))); },
   'POST /api/images/lora/install': async (b) => { const l = loras().find((x) => x.id === b.id); if (!l) throw new Error('LoRA nicht gefunden'); return jobStart('LoRA ' + l.label, (say) => installLora(l.id, say)); },
@@ -2282,8 +2346,8 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.startsWith('/bilder/')) {   // erzeugte Bilder (fuer den Chat und die Galerie)
     const f = path.join(P.pictures, path.normalize(decodeURIComponent(url.pathname.slice(8))).replace(/^([\\/]|\.\.)+/, ''));
-    if (!f.startsWith(P.pictures + path.sep) || !f.endsWith('.png') || !exists(f)) { res.writeHead(404); return res.end('Nicht gefunden'); }
-    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=86400', 'access-control-allow-origin': '*' });
+    if (!f.startsWith(P.pictures + path.sep) || !/\.(png|jpe?g)$/i.test(f) || !exists(f)) { res.writeHead(404); return res.end('Nicht gefunden'); }
+    res.writeHead(200, { 'content-type': /\.png$/i.test(f) ? 'image/png' : 'image/jpeg', 'cache-control': 'max-age=86400', 'access-control-allow-origin': '*' });
     return fs.createReadStream(f).pipe(res);
   }
   const p = url.pathname === '/' ? '/index.html' : url.pathname;
@@ -2300,8 +2364,8 @@ server.on('error', (e) => { log('Server-Fehler:', e.message); process.exit(1); }
 // erzeugte Bilder direkt im Chat.
 function serveImage(url, res) {
   const f = path.join(P.pictures, path.normalize(decodeURIComponent(url.pathname.slice(8))).replace(/^([\\/]|\.\.)+/, ''));
-  if (!f.startsWith(P.pictures + path.sep) || !f.endsWith('.png') || !exists(f)) { res.writeHead(404); return res.end('Nicht gefunden'); }
-  res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=86400' });
+  if (!f.startsWith(P.pictures + path.sep) || !/\.(png|jpe?g)$/i.test(f) || !exists(f)) { res.writeHead(404); return res.end('Nicht gefunden'); }
+  res.writeHead(200, { 'content-type': /\.png$/i.test(f) ? 'image/png' : 'image/jpeg', 'cache-control': 'max-age=86400' });
   fs.createReadStream(f).pipe(res);
 }
 const chatProxy = http.createServer((req, res) => {
@@ -2309,7 +2373,7 @@ const chatProxy = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname.startsWith('/bilder/')) return serveImage(url, res);
   if (url.pathname === '/__suite/inject.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUBLIC, 'chat-inject.js')).pipe(res); }
   if (url.pathname === '/__suite/image-status') return send(res, 200, imgState);
-  if (url.pathname === '/__suite/image-models' && req.method === 'GET') { const st = imageState(); return send(res, 200, { active: st.model, models: st.models.filter((x) => x.installed).map((x) => ({ id: x.id, label: x.label, uncensored: x.uncensored, speed: x.speed, active: x.active })) }); }
+  if (url.pathname === '/__suite/image-models' && req.method === 'GET') { const st = imageState(); return send(res, 200, { active: st.model, models: st.models.filter((x) => x.installed && !x.edit).map((x) => ({ id: x.id, label: x.label, uncensored: x.uncensored, speed: x.speed, active: x.active })) }); }
   if (url.pathname === '/__suite/image-models' && req.method === 'POST') {
     let body = ''; req.on('data', (d) => { body += d; if (body.length > 10000) req.destroy(); });
     req.on('end', () => { try { const b = JSON.parse(body || '{}'); const m = imgModel(b.model); if (!m || !modelReady(m)) return send(res, 400, { error: 'Bildmodell nicht installiert' }); settings.imageModel = m.id; saveSettings(); broadcast({ type: 'image-model', model: m.id, label: m.label }); send(res, 200, { ok: true, label: m.label }); } catch (e) { send(res, 400, { error: e.message }); } });

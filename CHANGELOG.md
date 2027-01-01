@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.18.0
+- **Gleiche Figur, gleiches Gesicht – Charaktere:**
+  - Neues Bildmodell **Qwen-Image-Edit 2511** (Charakter-Treue, ~22 GB): malt dieselbe Figur nach Referenzbildern in neuen Szenen, Posen und Outfits oder gleicht das Gesicht in einem anderen Bild an. Die Suite nimmt es automatisch, sobald Referenzbilder im Spiel sind; das Textverständnis läuft im Arbeitsspeicher
+  - **Charaktere speichern:** Name, feste Beschreibung und bis zu 3 Referenzbilder – im Chat einfach „speicher das als Magnus“, später „mal Magnus in der Taverne“. Übersicht und Löschen unter Modelle → Bildgenerator → Charaktere
+  - **Chroma-Look mit gleichem Gesicht:** Chroma malt die Szene, danach gleicht Qwen-Image-Edit das Gesicht an den gespeicherten Charakter an
+  - Mehrere Figuren in einem Bild mit mehreren Referenzen
+- Skill „Bild-Prompts“ beschreibt die Abläufe; das Bild-Werkzeug kennt die gespeicherten Charaktere
+
 ## 1.17.0
 - **Chroma auf maximale Detailtreue getrimmt:**
   - Textverständnis (T5) jetzt in voller Genauigkeit (fp16 statt Q8) – Chroma versteht lange, gegliederte Beschreibungen genauer. Läuft im Arbeitsspeicher/Prozessor und spart dafür Grafikspeicher (einmalig ~9,8 GB Download, die alte kleinere Datei wird gelöscht)

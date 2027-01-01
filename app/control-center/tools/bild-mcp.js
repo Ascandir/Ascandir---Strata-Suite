@@ -23,6 +23,8 @@ const TOOL = {
       vorlage: { type: 'string', description: 'Ein vorhandenes Bild anpassen statt neu malen: "anhang" = das Bild, das Tim zuletzt in den Chat gelegt hat; "letztes" = das zuletzt erzeugte Bild; oder die Adresse eines Bildes aus dem Chat (…/bilder/…png). Dann bleibt Aufbau, Pose und Stil weitgehend gleich' },
       bereich: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'Nur mit vorlage, für höchste Originaltreue: NUR diese Bereiche werden neu gemalt, alles andere bleibt wie in der Vorlage. Liste von Rechtecken [x, y, breite, höhe] in Prozent des Bildes (0–100, von links oben), großzügig um die Stelle, z. B. [[30, 25, 40, 25]] für den Oberkörper in der Bildmitte' },
       staerke: { type: 'number', description: 'Nur mit vorlage: wie stark geändert wird. Ohne bereich (ganzes Bild): 0.2–0.3 kleine Änderung, 0.35–0.45 mittlere, 0.5–0.6 große (Standard 0.35). Mit bereich (nur dort): 0.5–0.75 (Standard 0.65)' },
+      referenzen: { type: 'array', items: { type: 'string' }, description: 'Referenzbilder für GLEICHES GESICHT / GLEICHE FIGUR in einem neuen Bild (1–3): "anhang", "letztes", Adressen von Bildern aus dem Chat oder "charakter:Name". Dann malt das Bearbeitungsmodell (Qwen-Image-Edit) und prompt ist eine Anweisung, z. B. "Show the same woman from image 1 sitting in a tavern ..."' },
+      charakter: { type: 'string', description: 'Name eines gespeicherten Charakters (siehe Werkzeug charaktere_liste): Beschreibung und Referenzbilder werden automatisch benutzt, damit die Figur gleich aussieht' },
       modell: { type: 'string', description: 'Bildmodell-Kürzel. Weglassen = Tims Standard. Beim Nachbessern dasselbe wie beim letzten Bild' },
       negativ: { type: 'string', description: 'Nur für Modelle, die es verstehen (siehe unten): was NICHT im Bild sein soll, englische Stichworte' },
       stil: { type: 'string', enum: ['chatgpt', 'foto', 'fantasy', 'anime', 'comic', 'pixel', 'keiner'], description: 'Nur angeben, wenn Tim einen bestimmten Stil will. Sonst gilt sein Standard-Stil aus der Suite (meist chatgpt: poliert, natürliche Farben, weiches Licht)' },
@@ -31,8 +33,29 @@ const TOOL = {
   },
 };
 
+const CHAR_SAVE = {
+  name: 'charakter_speichern',
+  description: 'Speichert einen Charakter (z. B. Tims D&D-Figur), damit er in späteren Bildern gleich aussieht: Name, eine feste englische Beschreibung des Aussehens (Gesicht, Haare, Augen, Körperbau, typische Kleidung – 60–120 Wörter) und ein Referenzbild (am besten ein klares Bild mit gut sichtbarem Gesicht). Mehrmals aufrufen = weiteres Referenzbild (höchstens 3). Nur auf Tims Wunsch oder wenn er ein Bild als „so sieht X aus“ bestätigt.',
+  inputSchema: { type: 'object', properties: {
+    name: { type: 'string', description: 'Name des Charakters, z. B. "Magnus"' },
+    beschreibung: { type: 'string', description: 'Feste Beschreibung des Aussehens auf Englisch' },
+    bild: { type: 'string', description: '"letztes", "anhang" oder Adresse eines Bildes aus dem Chat' },
+    ersetzen: { type: 'boolean', description: 'true = bisherige Referenzbilder ersetzen' } }, required: ['name'] },
+};
+const CHAR_LIST = { name: 'charaktere_liste', description: 'Zeigt die gespeicherten Charaktere mit Beschreibung und Zahl der Referenzbilder.', inputSchema: { type: 'object', properties: {} } };
+function suiteReq(method, p, obj) {
+  const body = obj ? JSON.stringify(obj) : null;
+  return new Promise((resolve, reject) => {
+    const req = http.request(new URL(p, SUITE), { method, headers: body ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } : {} }, (res) => {
+      let t = ''; res.setEncoding('utf8'); res.on('data', (d) => t += d);
+      res.on('end', () => { let j = null; try { j = JSON.parse(t); } catch { } if (res.statusCode !== 200) return reject(new Error((j && j.error) || ('Suite antwortet mit ' + res.statusCode))); resolve(j); });
+    });
+    req.on('error', (e) => reject(new Error('Strata Suite nicht erreichbar: ' + e.message)));
+    req.end(body || undefined);
+  });
+}
 function callSuite(args) {
-  const body = JSON.stringify({ init: args.vorlage, strength: args.staerke, area: args.bereich, format: args.format, model: args.modell, negative: args.negativ, prompt: args.prompt, width: args.width, height: args.height, seed: args.seed, n: args.anzahl, style: args.stil });
+  const body = JSON.stringify({ refs: args.referenzen, character: args.charakter, init: args.vorlage, strength: args.staerke, area: args.bereich, format: args.format, model: args.modell, negative: args.negativ, prompt: args.prompt, width: args.width, height: args.height, seed: args.seed, n: args.anzahl, style: args.stil });
   return new Promise((resolve, reject) => {
     const u = new URL('/api/images/generate', SUITE);
     const req = http.request(u, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => {
@@ -60,7 +83,13 @@ async function toolList() {
     t.inputSchema.properties.modell.enum = inst.map((m) => m.id);
     t.description += '\nInstallierte Bildmodelle (Kürzel: Name): ' + inst.map((m) => `${m.id}: ${m.label}${m.active ? ' [Standard]' : ''}${m.uncensored ? ', unzensiert' : ''}${m.custom ? ', eigenes ' + (m.kind === 'sd15' ? 'SD-1.5' : 'SDXL') + '-Modell, Stichwort-Prompts' : ''}${m.id === 'chroma' || m.custom ? ', versteht negativ' : ''}`).join('; ');
   }
-  return [t];
+  const chars = await suiteReq('GET', '/api/characters').catch(() => []);
+  if (Array.isArray(chars) && chars.length) {
+    t.inputSchema.properties.charakter.enum = chars.map((c) => c.name);
+    t.description += '\nGespeicherte Charaktere: ' + chars.map((c) => `${c.name} (${c.images.length} Referenzbild${c.images.length === 1 ? '' : 'er'})`).join(', ');
+  }
+  if (!inst.some((m) => m.id === 'qwenedit')) t.description += '\nHinweis: Qwen-Image-Edit ist nicht installiert – referenzen gehen erst, wenn Tim es unter Modelle → Bildgenerator installiert. charakter wirkt bis dahin nur über die gespeicherte Beschreibung.';
+  return [t, CHAR_SAVE, CHAR_LIST];
 }
 
 function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
@@ -71,12 +100,23 @@ async function handle(m) {
   }
   if (m.method === 'ping') return send({ jsonrpc: '2.0', id: m.id, result: {} });
   if (m.method === 'tools/list') return send({ jsonrpc: '2.0', id: m.id, result: { tools: await toolList() } });
+  if (m.method === 'tools/call' && m.params && m.params.name === 'charakter_speichern') {
+    const a = m.params.arguments || {};
+    try { const r = await suiteReq('POST', '/api/characters/save', { name: a.name, description: a.beschreibung, image: a.bild, replace: !!a.ersetzen });
+      return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `Charakter „${r.name}“ gespeichert (${r.images} Referenzbild${r.images === 1 ? '' : 'er'}). Für neue Bilder dieser Figur: bild_erzeugen mit charakter: "${r.name}".` }] } });
+    } catch (e) { return send({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Speichern fehlgeschlagen: ' + e.message }] } }); }
+  }
+  if (m.method === 'tools/call' && m.params && m.params.name === 'charaktere_liste') {
+    const list = await suiteReq('GET', '/api/characters').catch(() => []);
+    const text = list.length ? list.map((c) => `- ${c.name}: ${c.images.length} Referenzbild(er). Beschreibung: ${c.description || '(keine)'}`).join('\n') : 'Noch keine Charaktere gespeichert.';
+    return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } });
+  }
   if (m.method === 'tools/call') {
     const a = (m.params && m.params.arguments) || {};
     try {
       const r = await callSuite(a);
       const md = r.images.map((im, i) => `![${r.images.length > 1 ? 'Variante ' + (i + 1) : 'Bild'}](${im.url})`).join('\n');
-      const text = `Bild fertig in ${r.seconds} s mit ${r.modelLabel}${r.edited ? ` (angepasst nach Vorlage, Stärke ${r.strength}${r.area ? ', nur Bereich ' + JSON.stringify(r.area) : ''})` : ''} (modell ${r.model}, ${r.width}x${r.height}, seed ${r.seed}, Stil: ${r.styleLabel}).\n`
+      const text = `Bild fertig in ${r.seconds} s mit ${r.modelLabel}${r.switchedFrom ? ` (statt ${r.switchedFrom}, weil Referenzbilder benutzt wurden)` : ''}${r.character ? ` für Charakter ${r.character}` : ''}${r.edited ? ` (angepasst nach Vorlage, Stärke ${r.strength}${r.area ? ', nur Bereich ' + JSON.stringify(r.area) : ''})` : ''} (modell ${r.model}, ${r.width}x${r.height}, seed ${r.seed}, Stil: ${r.styleLabel}).\n`
         + `Zeig es Tim, indem du genau dieses Markdown unverändert in deine Antwort schreibst (nicht umschreiben, keine andere Adresse):\n${md}\n\n`
         + `Gespeichert unter: ${r.images.map((im) => im.file).join(', ')}\n`
         + `Zum Nachbessern: seed ${r.seed} und modell ${r.model} wiederverwenden und die Beschreibung anpassen. Verwendete Beschreibung: ${r.prompt}`;
