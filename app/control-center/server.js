@@ -1023,8 +1023,8 @@ const QWEN_Q = {
 for (const f of Object.values(QWEN_Q)) f.push(hf('unsloth/Qwen-Image-2.1-Turbo-GGUF', f[1]));
 // Bildstile: werden an die Beschreibung angehaengt (das Turbo-Modell laeuft mit CFG 1, Negativ-Prompts wirken dort nicht)
 const IMG_STYLES = {
-  chatgpt: { label: 'Wie ChatGPT (Standard)', text: 'highly detailed semi-realistic digital painting, cinematic fantasy concept art, dramatic warm lighting from practical light sources with deep soft shadows and rim light, realistic skin texture with subtle pores and freckles, intricate detailed fabrics, metal and jewelry, rich deep color palette, atmospheric depth with softly blurred background, dynamic camera angle, sharp focus on the face, masterpiece quality',
-    neg: 'anime, cartoon, cel shading, flat colors, simple background, lineart, chibi, 3d render, plastic skin, airbrushed skin, overexposed, washed out colors' },
+  chatgpt: { label: 'Wie ChatGPT (Standard)', text: 'hyper-detailed cinematic fantasy art with photorealistic rendering, realistic face and skin with visible pores and subtle freckles, individual strands of hair, intricate filigree metalwork and gemstones with sharp reflections, richly embroidered fabrics, dramatic low-key lighting from warm practical light sources with deep shadows and golden rim light, moody cinematic color grading with warm highlights and cool shadows, high micro-contrast, crisp sharp details across the whole figure, subtle film grain, shot on a full-frame camera with a 50mm lens',
+    neg: 'anime, cartoon, cel shading, flat colors, lineart, chibi, 3d render, digital painting, painterly, soft focus, airbrushed skin, smooth plastic skin, doll face, blurry, heavy bokeh, low detail, washed out colors, overexposed' },
   foto: { label: 'Foto', text: 'photorealistic photograph, natural lighting, 35mm lens, shallow depth of field, realistic textures, high detail', neg: 'painting, illustration, anime, cartoon, 3d render, plastic skin' },
   fantasy: { label: 'Fantasy-Gemälde', text: 'epic fantasy painting, detailed digital art, dramatic lighting, painterly brushwork, rich atmosphere' },
   anime: { label: 'Anime', text: 'anime illustration, clean line art, cel shading, vibrant colors, expressive characters' },
@@ -1037,12 +1037,12 @@ const NEG_DEFAULT = 'low quality, worst quality, blurry, out of focus, jpeg arti
 const IMG_MODELS = {
   chroma: {
     label: 'Chroma1-HD', uncensored: true, recommended: true, license: 'Apache 2.0 (frei, auch kommerziell)',
-    info: 'Unzensiertes Allround-Modell (FLUX-Familie, 8,9 Mrd. Parameter): sehr gute Qualität bei Fotos, Fantasy, Anime und Kunst, versteht lange Beschreibungen. Langsamer (30 Schritte, etwa 1–3 Minuten pro Bild), passt mit 16 GB Grafikspeicher.',
+    info: 'Unzensiertes Allround-Modell (FLUX-Familie, 8,9 Mrd. Parameter): sehr gute Qualität bei Fotos, Fantasy, Anime und Kunst, versteht lange Beschreibungen. Langsamer (40 Schritte, in 2K etwa 3–6 Minuten pro Bild), passt mit 16 GB Grafikspeicher.',
     speed: 'gründlich', vram: 12000,
     files: { diffusion: ['chroma1-hd', 'Chroma1-HD-Q8_0.gguf', 9735409824, null, hf('silveroxides/Chroma1-HD-GGUF', 'Chroma1-HD-Q8_0.gguf')],
       t5xxl: ['gemeinsam', 't5-v1_1-xxl-encoder-Q8_0.gguf', 5061584064, null, hf('city96/t5-v1_1-xxl-encoder-gguf', 't5-v1_1-xxl-encoder-Q8_0.gguf')], vae: FLUX_AE },
-    args: (f) => ['--diffusion-model', f.diffusion, '--t5xxl', f.t5xxl, '--vae', f.vae, '--steps', '30', '--cfg-scale', '4.0', '--sampling-method', 'euler'],
-    negative: true, prompts: 'natürlich', hiresSteps: 30,
+    args: (f) => ['--diffusion-model', f.diffusion, '--t5xxl', f.t5xxl, '--vae', f.vae, '--steps', '40', '--cfg-scale', '4.5', '--sampling-method', 'euler'],
+    negative: true, prompts: 'natürlich', hiresSteps: 30, hiresStrength: 0.45,
   },
   zimage: {
     label: 'Z-Image Turbo', uncensored: true, license: 'Apache 2.0 (frei, auch kommerziell)',
@@ -1289,7 +1289,7 @@ async function generateImageNow(b) {
   const args = m.args(fp).concat(['-p', fullPrompt], neg ? ['-n', neg] : [], [
     '-W', String(w), '-H', String(h), '-s', String(seed), '-o', out,
     '--preview', 'proj', '--preview-path', previewFile, '--preview-interval', '2'],
-    hires ? ['--hires', '--hires-width', String(tw), '--hires-height', String(th), '--hires-upscaler', 'Lanczos', '--hires-denoising-strength', '0.35', '--hires-steps', String(m.hiresSteps || 12)] : [], [
+    hires ? ['--hires', '--hires-width', String(tw), '--hires-height', String(th), '--hires-upscaler', 'Lanczos', '--hires-denoising-strength', String(m.hiresStrength || 0.35), '--hires-steps', String(m.hiresSteps || 12)] : [], [
     '--diffusion-fa', '--offload-to-cpu', '--vae-tiling', '--vae-tile-overlap', '0.25'], n > 1 ? ['-b', String(n)] : []);
   const exe = sdExe();
   const env = Object.assign({}, ENV); if (!IS_WIN) env.LD_LIBRARY_PATH = [path.dirname(exe), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');

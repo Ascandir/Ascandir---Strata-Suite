@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.1
+- **„Wie ChatGPT“ noch näher an ChatGPT:** statt gemalter Optik jetzt fotorealistisch gerenderte Fantasy-Szene – echte Hautstruktur, einzelne Haarsträhnen, scharfe Filigran-Metallarbeiten, Low-Key-Kinolicht, Filmlook mit Farbgrading, feines Filmkorn, durchgehend scharf statt verschwommenem Hintergrund. Die Negativ-Liste hält jetzt auch den weichen „Digital Painting“-Look fern
+- **Chroma1-HD gründlicher:** 40 statt 30 Schritte, etwas stärkere Führung (CFG 4,5) und ein kräftigerer 2K-Durchgang, der mehr Details hinzufügt statt nur zu vergrößern (dauert dafür länger)
+
 ## 1.12.0
 - **Fix: Strata startete nicht mehr** („nachgeregelt um 4988 MB“). Die Nachregelung der Grafikspeicher-Grenze aus 1.10.0 hat sich verschätzt und Strata so wenig Platz gelassen, dass das Modell nicht mehr passte. Jetzt: zwei Messungen (die kleinere zählt), höchstens 2 GB Nachregelung, und passt das Modell damit nicht, startet Strata automatisch ohne. Alte Nachregelungen werden verworfen
 - Strata wird nicht mehr extra gestartet, nur weil der Chat nebenbei einen Titel vergeben will

@@ -25,7 +25,7 @@ Regeln:
 - Ergänze stimmige Details, aber nichts, was Tim ausgeschlossen hat.
 - Kein „no …“ und keine Verneinungen in `prompt`: Das Bildmodell versteht sie nicht. Was weg soll, gehört in `negativ` (wenn das Modell es versteht).
 - Text im Bild in Anführungszeichen und kurz halten: `a wooden tavern sign that reads "The Prancing Pony"`.
-- **Keine Stilwörter** wie „anime“, „illustration“, „cartoon“. Den Stil hängt die Suite selbst an (Standard „Wie ChatGPT“: detailreiche, halb-realistische Fantasy-Malerei mit Kinolicht). Nur wenn Tim einen Stil nennt, setz `stil`: `foto`, `fantasy`, `anime`, `comic`, `pixel`, `chatgpt` oder `keiner`.
+- **Keine Stilwörter** wie „anime“, „illustration“, „cartoon“. Den Stil hängt die Suite selbst an (Standard „Wie ChatGPT“: fotorealistisch gerenderte Fantasy-Szene mit Kinolicht und Filmlook). Nur wenn Tim einen Stil nennt, setz `stil`: `foto`, `fantasy`, `anime`, `comic`, `pixel`, `chatgpt` oder `keiner`.
 
 ## Bildmodell (`modell`)
 - Ohne `modell` gilt Tims Standard aus der Suite. Welche Modelle installiert sind, steht in der Beschreibung von `bild_erzeugen`.
@@ -61,7 +61,7 @@ Für Karten: `top-down view`, klare Wege und Räume, `format` quer.
 ## Beispiele
 
 **Tim:** „Eine große, atemberaubend hübsche D&D-Hochelfe mit platinblonden Haaren im Bauchtänzerinnen-Outfit, im ChatGPT-Stil“
-→ `prompt`: "A tall, breathtakingly beautiful high elf woman with long wavy platinum blonde hair falling to her waist, long pointed ears, striking blue eyes, subtle freckles and a confident half-smile, a delicate gold circlet on her forehead and a faint swirling tattoo on her side. She wears an ornate belly dancer outfit of deep burgundy silk with gold embroidery, a jeweled top, a low-slung hip belt hung with hammered gold coins and sapphire drops, sheer crimson veils trailing from her arms and stacks of gold bangles. She dances with one arm raised behind her head and her hips turned mid-motion, veils swirling around her. She stands in a lantern-lit silk tent with red cushions, a desert palace glowing in the night behind her. Low-angle three-quarter shot from slightly below. Warm glow from hanging brass lanterns, deep soft shadows and golden rim light in her hair."
+→ `prompt`: "A tall, breathtakingly beautiful high elf woman with long wavy platinum blonde hair falling to her waist, long pointed ears, striking blue eyes, subtle freckles and a confident half-smile, a delicate gold circlet on her forehead and a faint swirling tattoo on her side. She wears an ornate belly dancer outfit of deep burgundy silk with gold embroidery, a jeweled top, a low-slung hip belt hung with hammered gold coins and sapphire drops, sheer crimson veils trailing from her arms and stacks of gold bangles. She dances with one arm raised behind her head and her hips turned mid-motion, veils swirling around her. She stands in a lantern-lit silk tent with red cushions, a desert palace glowing in the night behind her. Dramatic low-angle shot from below, her head tilted back with a confident, seductive expression. Warm glow from hanging brass lanterns, deep soft shadows and golden rim light in her hair."
 → `format` hoch, `stil` chatgpt
 
 **Tim:** „Mal mir meinen Charakter Magnus, ein alter Zwergenschmied“
