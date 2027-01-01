@@ -34,9 +34,11 @@
     .txt { padding: 10px 14px 12px; color: #e8eaf4; font-size: 13px; }
     .t1 { font-weight: 600; } .t2 { color: #9aa0b8; font-size: 12px; margin-top: 3px; }
     .bar { height: 4px; border-radius: 2px; background: #262a38; overflow: hidden; margin-top: 8px; }
+    .cancel { margin-top: 9px; background: #262b3d; color: #e8eaf4; border: 1px solid #3a4058; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+    .cancel:hover { background: #3a2230; border-color: #7a2b2b; }
     .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7c8cff, #c48cff); transition: width .5s; }`;
   const CARD_HTML = `<div class="card"><div class="inner"><div class="pic"><div class="blob b1"></div><div class="blob b2"></div><img alt="" hidden><div class="shimmer"></div></div>
-    <div class="txt"><div class="t1">Bild wird gemalt …</div><div class="t2"></div><div class="bar"><i></i></div></div></div></div>`;
+    <div class="txt"><div class="t1">Bild wird gemalt …</div><div class="t2"></div><div class="bar"><i></i></div><button class="cancel" type="button">⏹ Abbrechen</button></div></div></div>`;
 
   // Server-Modus: Bild- und Video-Links im Chat zeigen auf 127.0.0.1 - hier auf die Adresse umbiegen, unter der die Seite laeuft
   if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) {
@@ -121,9 +123,12 @@
     if (img.steps) pct = img.hires ? (img.pass === 2 ? 50 + 50 * img.step / img.steps : 50 * img.step / img.steps) : 100 * img.step / img.steps;
     if (img.state === 'done') pct = 100;
     card.querySelector('.bar i').style.width = Math.round(pct) + '%'; card.querySelector('.bar').style.display = running ? '' : 'none';
-    card.querySelector('.t1').textContent = (img.video && img.state === 'sampling' ? 'Animiert dein Bild' : (PH[img.state] || img.state)) + (running ? ' …' : '');
+    const cb = card.querySelector('.cancel'); cb.style.display = running ? '' : 'none';
+    cb.onclick = () => { cb.disabled = true; cb.textContent = 'Wird abgebrochen …'; fetch('/__suite/image-cancel', { method: 'POST' }).catch(() => { }); };
+    if (running) { cb.disabled = false; cb.textContent = img.queued ? `⏹ Abbrechen (alle ${img.queued + 1})` : '⏹ Abbrechen'; }
+    card.querySelector('.t1').textContent = (img.video && img.state === 'sampling' ? 'Animiert dein Bild' : (img.cancelled ? 'Abgebrochen' : (PH[img.state] || img.state))) + (running ? ' …' : '');
     const el = img.started ? mmss((running ? Date.now() : img.started + (img.seconds || 0) * 1000) - img.started) : '';
-    card.querySelector('.t2').textContent = img.state === 'error' ? (img.error || '') : [img.model, img.width ? img.width + '×' + img.height : '', img.steps && running ? `Schritt ${img.step}/${img.steps}` : '', el, img.queued ? img.queued + ' weitere warten' : ''].filter(Boolean).join(' · ');
+    card.querySelector('.t2').textContent = img.state === 'error' ? (img.cancelled ? 'Du hast die Bilderstellung abgebrochen.' : (img.error || '')) : [img.model, img.width ? img.width + '×' + img.height : '', img.steps && running ? `Schritt ${img.step}/${img.steps}` : '', el, img.queued ? img.queued + ' weitere warten' : ''].filter(Boolean).join(' · ');
     const src = img.state === 'done' && img.images && img.images[0] ? img.images[0].url : img.preview;
     const pi = card.querySelector('.pic img');
     if (src) { if (pi.getAttribute('src') !== src) pi.src = src; pi.hidden = false; }

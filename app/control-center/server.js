@@ -165,6 +165,7 @@ function run(file, args, opts = {}) {
     try { child = spawnAny(file, args, { cwd: opts.cwd || ROOT, env: opts.env || ENV, windowsHide: true }); }
     catch (e) { return resolve({ code: -1, out: String(e) }); }
     if (!opts.noTrack) { children.add(child); child.on('close', () => children.delete(child)); }
+    if (opts.onSpawn) opts.onSpawn(child);
     let out = '';
     const onData = (d) => { const s = d.toString(); out += s; if (opts.onLine) s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).forEach(opts.onLine); if (opts.onData) opts.onData(s, child); };
     child.stdout.on('data', onData); child.stderr.on('data', onData);
@@ -1346,6 +1347,7 @@ Wenn Tim ein Bild haben will („mal mir …“, „erstelle ein Bild von …“
 - **Lade vorher den Skill „bild-prompts“** und folge ihm: Wunsch wie ChatGPT in eine ausführliche englische Beschreibung umschreiben, Format wählen, Bild mit dem zurückgegebenen Markdown zeigen.
 - **Nachbessern / Bild anpassen:** soll das meiste gleich bleiben, mit **vorlage** arbeiten („letztes“ für dein letztes Bild, „anhang“ für ein Bild, das Tim in den Chat gelegt hat) und passender **staerke** – Einzelheiten im Skill. Sonst letzte Beschreibung nehmen, nur das Gewünschte ändern, **denselben seed** und **dasselbe modell** benutzen.
 - **Bildmodell:** Ohne Angabe gilt Tims Standard aus der Suite. Will Tim ein anderes („nimm Chroma“, „mach das mit Z-Image“), gib es im Feld **modell** an – welche installiert sind, steht in der Werkzeugbeschreibung.
+- **Abgebrochen:** meldet das Werkzeug, dass Tim abgebrochen hat, **nicht von selbst neu versuchen** – kurz bestätigen und fragen, was er stattdessen möchte.
 - **Videos / GIFs:** Werkzeug **video_erzeugen** (Bild lebendig machen, kurzes Video, GIF) – Ablauf im Skill.
 - **Gleiche Figur / gleiches Gesicht:** für wiederkehrende Figuren gibt es Charaktere (Werkzeuge **charakter_speichern**, **charaktere_liste**, Feld **charakter** bzw. **referenzen**) – Ablauf im Skill.
 - Ein Bild dauert je nach Modell 20 Sekunden bis 3 Minuten; läuft Strata gerade, pausiert die Suite es dafür kurz. Sag Tim das, wenn er fragt, warum es dauert.
@@ -1359,6 +1361,18 @@ ${IMG_RULES_MARK}-ende
 }
 let imgQueue = Promise.resolve();
 let imgWaiting = 0, strataResumeNeeded = false, strataResuming = null;
+// Abbrechen: laufendes Bild/Video beenden und die Warteschlange leeren
+let imgChild = null, imgCancelGen = 0;
+class Cancelled extends Error { constructor() { super('Tim hat die Bilderstellung abgebrochen.'); this.cancelled = true; } }
+function checkCancel(gen) { if (gen !== imgCancelGen) throw new Cancelled(); }
+function cancelImages() {
+  const had = imgWaiting > 0;
+  imgCancelGen++;
+  if (imgChild) { try { killTree(imgChild); } catch { } }
+  if (had) imgStatus({ state: 'error', cancelled: true, error: 'Abgebrochen' });
+  log('Bild/Video: abgebrochen');
+  return { ok: true, cancelled: had };
+}
 // Strata fuer Bilder/Videos pausieren - auch wenn es gerade erst startet (sonst liegen beide Modelle im Grafikspeicher)
 async function pauseStrataFor(m) {
   if (servicesOff) throw new Error('Die Dienste sind ausgeschaltet.');
@@ -1384,7 +1398,7 @@ function resumeStrataWhenIdle() {
 }
 function generateImage(b) {
   imgWaiting++; if (imgState.state !== 'idle' && !/done|error/.test(imgState.state)) broadcast({ type: 'image', s: Object.assign({}, imgState, { queued: imgWaiting - 1 }) });
-  const job = imgQueue.then(() => generateImageNow(b)).catch((e) => { if (imgState.state !== 'error') imgStatus({ state: 'error', error: e.message, started: imgState.started || Date.now() }); throw e; }).finally(() => { imgWaiting--; resumeStrataWhenIdle(); });
+  const gen = imgCancelGen; const job = imgQueue.then(() => { checkCancel(gen); return generateImageNow(b, gen); }).catch((e) => { if (imgState.state !== 'error' && !e.cancelled) imgStatus({ state: 'error', error: e.message, started: imgState.started || Date.now() }); throw e; }).finally(() => { imgWaiting--; resumeStrataWhenIdle(); });
   imgQueue = job.catch(() => { });
   return job;
 }
@@ -1404,11 +1418,11 @@ async function ensureFfmpeg(say) {
 }
 function generateVideo(b) {
   imgWaiting++;
-  const job = imgQueue.then(() => generateVideoNow(b)).catch((e) => { if (imgState.state !== 'error') imgStatus({ state: 'error', error: e.message, started: imgState.started || Date.now() }); throw e; }).finally(() => { imgWaiting--; resumeStrataWhenIdle(); });
+  const gen = imgCancelGen; const job = imgQueue.then(() => { checkCancel(gen); return generateVideoNow(b, gen); }).catch((e) => { if (imgState.state !== 'error' && !e.cancelled) imgStatus({ state: 'error', error: e.message, started: imgState.started || Date.now() }); throw e; }).finally(() => { imgWaiting--; resumeStrataWhenIdle(); });
   imgQueue = job.catch(() => { });
   return job;
 }
-async function generateVideoNow(b) {
+async function generateVideoNow(b, gen = imgCancelGen) {
   if (servicesOff) throw new Error('Die Dienste sind ausgeschaltet.');
   const m = imgModel('fastwan');
   if (!sdExe() || !m || !modelReady(m)) throw new Error('Für Videos braucht es das Modell „Wan 2.2 Fast (Video)“ – Tim kann es unter Modelle → Bildgenerator installieren (~17 GB).');
@@ -1426,7 +1440,7 @@ async function generateVideoNow(b) {
   const seed = Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : Math.floor(Math.random() * 2147483647);
   const t0 = Date.now();
   imgStatus({ state: 'prepare', video: true, model: m.label, prompt, width: w, height: h, hires: false, started: t0, step: 0, steps: 0, pass: 1, images: null, error: null, preview: init ? '/bilder/' + path.relative(P.pictures, init).split(path.sep).map(encodeURIComponent).join('/') : null });
-  const paused = await pauseStrataFor(m);
+  const paused = await pauseStrataFor(m); checkCancel(gen);
   const now = new Date(), pad = (x) => String(x).padStart(2, '0');
   const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   const dir = path.join(P.pictures, day); fs.mkdirSync(dir, { recursive: true });
@@ -1445,8 +1459,8 @@ async function generateVideoNow(b) {
     const mm = all[all.length - 1]; const st = parseInt(mm[1], 10), tot = parseInt(mm[2], 10);
     if (Date.now() - lastSent > 400 || st === tot) { lastSent = Date.now(); imgStatus({ state: 'sampling', step: st, steps: tot }); }
   };
-  let r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 60 * 60000, onData });
-  if (r.code !== 0 && !exists(avi) && /flash/i.test(r.out)) { const i = args.indexOf('--flash-attn'); args.splice(i, 2); r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 60 * 60000, onData }); }
+  let r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 60 * 60000, onData, onSpawn: (c) => { imgChild = c; } }); imgChild = null; checkCancel(gen);
+  if (r.code !== 0 && !exists(avi) && /flash/i.test(r.out)) { const i = args.indexOf('--flash-attn'); args.splice(i, 2); r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 60 * 60000, onData, onSpawn: (c) => { imgChild = c; } }); imgChild = null; checkCancel(gen); }
   if (!exists(avi)) {
     const tail = r.out.trim().split(/\r?\n/).slice(-6).join(' | ');
     imgStatus({ state: 'error', error: tail.slice(0, 300) });
@@ -1582,7 +1596,7 @@ async function resolveRefs(list) {
 // aktueller Stand fuer die Statusleiste im Chat
 let imgState = { state: 'idle' }, strataPausedForImage = false;
 function imgStatus(patch) { imgState = Object.assign({}, imgState, patch); broadcast({ type: 'image', s: imgState }); }
-async function generateImageNow(b) {
+async function generateImageNow(b, gen = imgCancelGen) {
   if (servicesOff) throw new Error('Die Dienste sind ausgeschaltet.');
   let m = b.model ? (imgModel(b.model) || allImgModels().find((x) => x.label.toLowerCase().includes(String(b.model).toLowerCase()))) : activeImgModel();
   if (m && m.video) throw new Error('Für Videos das Werkzeug video_erzeugen nehmen.');
@@ -1638,7 +1652,7 @@ async function generateImageNow(b) {
   const t0 = Date.now();
   imgStatus({ state: 'prepare', edit: !!init, model: m.label, prompt, width: tw, height: th, hires: hires || upscale, started: t0, step: 0, steps: 0, pass: 1, images: null, error: null, preview: null });
   // Grafikspeicher: das Bildmodell braucht ~8-12 GB. Reicht der freie Speicher nicht, macht Strata kurz Pause
-  const paused = await pauseStrataFor(m);
+  const paused = await pauseStrataFor(m); checkCancel(gen);
   const now = new Date(), pad = (x) => String(x).padStart(2, '0');
   const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   const dir = path.join(P.pictures, day); fs.mkdirSync(dir, { recursive: true });
@@ -1671,9 +1685,9 @@ async function generateImageNow(b) {
     lastStep = st;
     if (Date.now() - lastSent > 400 || st === tot) { lastSent = Date.now(); imgStatus({ state: pass === 2 ? 'upscaling' : 'sampling', step: st, steps: tot, pass, preview: exists(previewFile) ? '/__suite/preview?t=' + Date.now() : null }); }
   };
-  let r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 30 * 60000, onData });
+  let r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 30 * 60000, onData, onSpawn: (c) => { imgChild = c; } }); imgChild = null; checkCancel(gen);
   if (r.code !== 0 && /preview/i.test(r.out) && !exists(out.replace('%d', '0'))) {          // aeltere/andere Bauart kennt die Vorschau nicht
-    const i = args.indexOf('--preview'); args.splice(i, 6); r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 30 * 60000, onData });
+    const i = args.indexOf('--preview'); args.splice(i, 6); r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 30 * 60000, onData, onSpawn: (c) => { imgChild = c; } }); imgChild = null; checkCancel(gen);
   }
   const secs = Math.round((Date.now() - t0) / 1000);
   const files = n > 1 ? Array.from({ length: n }, (_, i) => out.replace('%d', String(i))).filter(exists) : [out].filter(exists);
@@ -1685,7 +1699,7 @@ async function generateImageNow(b) {
   }
   if (upscale) {
     imgStatus({ state: 'upscaling', step: 0, steps: 0 });
-    for (const f of files) await upscaleTo(f, tw, th, exe, env).catch((er) => log('Hochskalieren: ' + er.message));
+    for (const f of files) { checkCancel(gen); await upscaleTo(f, tw, th, exe, env).catch((er) => log('Hochskalieren: ' + er.message)); }
   }
   const total = Math.round((Date.now() - t0) / 1000);
   const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.chatPort}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
@@ -2491,6 +2505,7 @@ const routes = {
   'POST /api/images/civitai-key': async (b) => { const k = String(b.key || '').trim(); if (k) settings.civitaiKey = k; else delete settings.civitaiKey; saveSettings(); return { ok: true, set: !!k }; },
   'POST /api/images/chat': async (b) => { imagesToChat(!!b.on); if (b.on) { ensureImageRules(); if (!(settings.skillPkgs || {})['bild-prompts']) await installSkillPkg('bild-prompts', { inline: 'bild-prompts' }, () => { }, 'Bild-Prompts wie ChatGPT'); } return jobStart('Bilder im Chat ' + (b.on ? 'an' : 'aus'), async (say) => { if (oc) await ocRestart(say); }); },
   'POST /api/images/generate': async (b) => generateImage(b),
+  'POST /api/images/cancel': async () => cancelImages(),
   'POST /api/videos/generate': async (b) => generateVideo(b),
   'GET /api/images/status': async () => Object.assign({}, imgState, { strataPaused: strataPausedForImage }),
   'POST /api/images/quality': async (b) => { if (!['2k', 'normal'].includes(b.quality)) throw new Error('Unbekannte Qualitaet'); settings.imageQuality = b.quality; saveSettings(); return { ok: true }; },
@@ -2622,6 +2637,7 @@ const chatProxy = http.createServer((req, res) => {
   if (url.pathname === '/__suite/kompat.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUBLIC, 'kompat.js')).pipe(res); }
   if (url.pathname === '/__suite/inject.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUBLIC, 'chat-inject.js')).pipe(res); }
   if (url.pathname === '/__suite/image-status') return send(res, 200, imgState);
+  if (url.pathname === '/__suite/image-cancel' && req.method === 'POST') { req.resume(); return send(res, 200, cancelImages()); }
   if (url.pathname === '/__suite/media-info') {                     // Dauer & Modell zu einem Bild/Video im Chat
     const u = url.searchParams.get('u') || ''; const mm = u.match(/\/bilder\/(.+)\.(png|jpe?g|gif|mp4)$/i);
     if (!mm) return send(res, 404, {});

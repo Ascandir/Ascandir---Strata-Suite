@@ -301,3 +301,4 @@ dialog label small.muted { display: block; font-weight: 400; margin: 2px 0; }
 body:not([data-server]) .only-server, body[data-server] .no-server { display: none !important; }
 #idleSel, #idleSelDesk { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #1a1e2b; color: inherit; font: inherit; }
 #btnServicesOn { margin-top: 18px; } #wakeCmd { overflow-wrap: anywhere; }
+.img-running { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; margin: 8px 0; border: 1px solid #4b55a8; border-radius: 10px; background: #151926; }

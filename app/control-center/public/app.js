@@ -79,7 +79,14 @@ function onImage(s) {
   clearInterval(imgTimer); if (!/done|error/.test(s.state)) imgTimer = setInterval(renderImage, 1000);
   if (s.state === 'done') toast('🎨 Bild fertig');
 }
+$('#btnImgCancel').onclick = () => api('/api/images/cancel', {}).then((r) => toast(r.cancelled ? 'Bilderstellung abgebrochen' : 'Es lief gerade nichts')).catch((e) => toast(e.message, true));
+function renderImgRunning() {
+  const s = state.img; const run = s && !/done|error|idle/.test(s.state);
+  $('#imgRunning').hidden = !run;
+  if (run) $('#imgRunningTxt').textContent = `🎨 ${s.model || 'Bild'} läuft${s.steps ? ` · Schritt ${s.step}/${s.steps}` : ''}${s.queued ? ` · ${s.queued} weitere warten` : ''}`;
+}
 function renderImage() {
+  renderImgRunning();
   const s = state.img; const box = $('#actImg');
   if (!s || state.imgHidden) { box.hidden = true; return; }
   box.hidden = false; box.className = 'act-item act-img ' + (s.state === 'done' ? 'ok' : s.state === 'error' ? 'bad' : 'busy');

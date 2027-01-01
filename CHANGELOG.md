@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.22.0
+- **Bilderstellung abbrechen:** in der Bild-Animation im Chat gibt es jetzt „⏹ Abbrechen“ (bei mehreren Bildern: alle wartenden gleich mit), ebenso im Tab Modelle → Bildgenerator, solange ein Bild oder Video läuft. Das Bildprogramm wird sofort beendet, der Grafikspeicher freigegeben und Strata danach wieder gestartet; der Agent bekommt Bescheid und versucht es nicht von selbst erneut
+
 ## 1.21.4
 - **Herunterfahren fragt jetzt auch am eigenen PC nach:** nur die Suite oder der ganze PC (bisher nur im Server-Modus)
 - **Fix: Strata ging am PC im Leerlauf aus, obwohl SillyTavern oder Foundry es noch nutzten.** Kurze Anfragen, die direkt an Strata gehen, zählen jetzt als Arbeit
