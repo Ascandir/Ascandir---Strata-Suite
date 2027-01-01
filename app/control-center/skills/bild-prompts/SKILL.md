@@ -37,6 +37,24 @@ Regeln:
 - Text im Bild in Anführungszeichen und kurz: `a wooden tavern sign that reads "The Prancing Pony"`.
 - Nicht länger als ~300 Wörter – sehr lange Texte schneidet das Bildmodell ab.
 
+## D&D-Völker: immer beschreiben, nie nur den Namen
+Bildmodelle (vor allem Z-Image) kennen die D&D-Völker kaum und malen sonst einen normalen Menschen. Schreib **den Volksnamen UND sein Aussehen** in CHARACTER – Größe, Haut, Ohren, Hörner, Augen, Schwanz, Besonderheiten. Vorlagen (anpassen an Tims Wunsch):
+- **Hochelf / Elf:** tall slender build, long pointed ears that sweep back, fine angular features, high cheekbones, almond-shaped eyes
+- **Halbelf:** human build with slightly pointed ears, subtly fine features
+- **Zwerg:** short and very stocky, about 1.3 m tall, broad shoulders, thick arms, large hands, a long thick braided beard (auch bei Frauen oft Zöpfe statt Bart)
+- **Halbling:** only about 1 m tall, childlike proportions but an adult face, curly hair, bare hairy feet
+- **Gnom:** very small (about 1 m), large bright eyes, big pointed nose, wild hair, mischievous expression
+- **Halbork:** tall and muscular, grey-green skin, small tusks protruding from the lower jaw, heavy brow, slightly pointed ears
+- **Tiefling:** skin in a shade of red, purple or blue (Farbe nennen), two curved horns growing from the forehead, solid-colored eyes without visible pupils (gold, red or silver), a long thin tail with a pointed tip, pointed teeth
+- **Drachenblütiger (Dragonborn):** a humanoid dragon with a reptilian head and snout, no hair, covered in scales (Farbe nennen, z. B. bronze), a frill or horn crest, clawed hands, tall and powerful, no tail
+- **Aasimar:** human-like with a faint golden glow to the skin, luminous eyes without pupils, a subtle halo of light
+- **Goliath:** 2.3 m tall giant-kin, grey stone-like skin with dark patches and tribal markings, bald, very muscular
+- **Tabaxi:** a humanoid cat with fur (Muster nennen), feline face, whiskers, cat ears, slit pupils, a long tail
+- **Genasi:** Element sichtbar machen – fire: red-orange skin and flickering flame hair; water: blue-green skin and flowing water-like hair; earth: stone-textured skin; air: pale blue skin and drifting hair
+- **Tortle, Kenku, Aarakocra, Lizardfolk, Firbolg, Warforged usw.:** genauso – Tiergestalt, Haut/Fell/Federn/Schuppen, Kopfform, Größe ausdrücklich beschreiben
+- Steht das Volk im Satz vorne („a tiefling sorceress“), zusätzlich im Ausgang das Wichtigste wiederholen („her curved horns and crimson skin clearly visible“), damit es nicht untergeht.
+- Bei Z-Image hilft es außerdem, Nicht-Menschliches als Maske/Kostüm zu vermeiden: „real horns growing from her skull“, „natural scaled skin“.
+
 ## Bildmodell (`modell`)
 - Ohne `modell` gilt Tims Standard aus der Suite. Welche Modelle installiert sind, steht in der Beschreibung von `bild_erzeugen`.
 - Will Tim ein bestimmtes Modell („nimm Chroma“, „mach das mit Z-Image“, „mit meinem Pony-Modell“), setz `modell` auf dessen Kürzel. Beim **Nachbessern immer dasselbe Modell** wie beim letzten Bild nehmen.

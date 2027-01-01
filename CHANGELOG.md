@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.23.1
+- **D&D-Völker im Bild:** Bildmodelle (vor allem Z-Image) kennen Tiefling, Drachenblütige, Halborks & Co. kaum und malen sonst Menschen. Der Skill „Bild-Prompts“ hat jetzt eine Vorlage fürs Aussehen aller gängigen 5e-Völker (Hörner, Hautfarbe, Ohren, Größe, Schuppen, Schwanz …) – der Agent beschreibt das Volk immer sichtbar, statt nur den Namen zu nennen
+
 ## 1.23.0
 - **Neues Bildmodell Z-Image (Base):** der Z-Image-Look, aber das volle, nicht abgekürzte Modell (Turbo ist eine schnelle Kurzfassung davon). Hält sich deutlich genauer an die Beschreibung und beachtet die Negativ-Liste. Langsamer (28 Schritte statt 9), dafür teilt es sich Textverständnis und VAE mit Turbo – nur ~7 GB zusätzlich
 - **Z-Image bekommt Beschreibungen so, wie es sie mag:** Fließtext ohne Abschnitts-Überschriften und ohne Meta-Wörter („masterpiece“, „Unreal Engine“) – so empfiehlt es der offizielle Prompt-Helfer von Z-Image. Die Suite wandelt die gegliederten Beschreibungen automatisch um und nimmt für Z-Image einen eigenen, passenden ChatGPT-Stil-Text
