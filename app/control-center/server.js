@@ -1229,7 +1229,7 @@ function ensureImageRules() {
 ## Bilder erzeugen
 Wenn Tim ein Bild haben will („mal mir …“, „erstelle ein Bild von …“, „zeig mir wie … aussieht“), nutze das Werkzeug **bild_erzeugen**:
 - **Lade vorher den Skill „bild-prompts“** und folge ihm: Wunsch wie ChatGPT in eine ausführliche englische Beschreibung umschreiben, Format wählen, Bild mit dem zurückgegebenen Markdown zeigen.
-- **Nachbessern:** letzte Beschreibung nehmen, nur das Gewünschte ändern, **denselben seed** und **dasselbe modell** benutzen.
+- **Nachbessern / Bild anpassen:** soll das meiste gleich bleiben, mit **vorlage** arbeiten („letztes“ für dein letztes Bild, „anhang“ für ein Bild, das Tim in den Chat gelegt hat) und passender **staerke** – Einzelheiten im Skill. Sonst letzte Beschreibung nehmen, nur das Gewünschte ändern, **denselben seed** und **dasselbe modell** benutzen.
 - **Bildmodell:** Ohne Angabe gilt Tims Standard aus der Suite. Will Tim ein anderes („nimm Chroma“, „mach das mit Z-Image“), gib es im Feld **modell** an – welche installiert sind, steht in der Werkzeugbeschreibung.
 - Ein Bild dauert je nach Modell 20 Sekunden bis 3 Minuten; läuft Strata gerade, pausiert die Suite es dafür kurz. Sag Tim das, wenn er fragt, warum es dauert.
 ${IMG_RULES_MARK}-ende
@@ -1248,6 +1248,52 @@ function generateImage(b) {
   imgQueue = job.catch(() => { });
   return job;
 }
+// ---- Vorlage fuer "Bild anpassen" (img2img): letztes Bild, ein Bild aus dem Chat oder Tims Anhang
+function imageSize(file) {
+  try {
+    const b = fs.readFileSync(file);
+    if (b.slice(1, 4).toString() === 'PNG') return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+    if (b[0] === 0xff && b[1] === 0xd8) {
+      let i = 2;
+      while (i < b.length) {
+        if (b[i] !== 0xff) { i++; continue; }
+        const m = b[i + 1], len = b.readUInt16BE(i + 2);
+        if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return { h: b.readUInt16BE(i + 5), w: b.readUInt16BE(i + 7) };
+        i += 2 + len;
+      }
+    }
+  } catch { }
+  return null;
+}
+async function lastAttachment() {
+  // das zuletzt im Chat angehaengte Bild (OpenCode speichert Anhaenge als data:-Adresse in der Nachricht)
+  const list = await ocRequest('GET', '/session');
+  const sessions = (Array.isArray(list.json) ? list.json : []).filter((x) => !x.parentID).sort((a, b) => ((b.time && b.time.updated) || 0) - ((a.time && a.time.updated) || 0)).slice(0, 3);
+  for (const sx of sessions) {
+    const m = await ocRequest('GET', `/session/${encodeURIComponent(sx.id)}/message`);
+    const msgs = Array.isArray(m.json) ? m.json : [];
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (!msgs[i].info || msgs[i].info.role !== 'user') continue;
+      const part = (msgs[i].parts || []).slice().reverse().find((p) => p.type === 'file' && /^image\//.test(p.mime || '') && /^data:/.test(p.url || ''));
+      if (!part) continue;
+      if (/webp|gif|avif|heic/i.test(part.mime)) throw new Error('Das angehängte Bild ist ' + part.mime + ' – bitte als PNG oder JPG anhängen.');
+      const ext = /jpe?g/i.test(part.mime) ? '.jpg' : '.png';
+      const f = path.join(P.temp, 'vorlage-anhang' + ext);
+      fs.writeFileSync(f, Buffer.from(part.url.slice(part.url.indexOf(',') + 1), 'base64'));
+      return f;
+    }
+  }
+  return null;
+}
+async function resolveInitImage(v) {
+  v = String(v || '').trim(); if (!v) return null;
+  if (/^(anhang|attachment|upload)$/i.test(v)) { const f = await lastAttachment(); if (!f) throw new Error('Im Chat ist kein angehängtes Bild zu finden. Tim soll das Bild bitte als PNG oder JPG anhängen.'); return f; }
+  if (/^(letztes|last|vorheriges)$/i.test(v)) { const r = recentImages(1)[0]; if (!r) throw new Error('Es gibt noch kein erzeugtes Bild.'); v = r.url; }
+  const m = v.match(/\/bilder\/(.+\.png)$/i);
+  if (m) { const f = path.join(P.pictures, path.normalize(decodeURIComponent(m[1])).replace(/^([\\/]|\.\.)+/, '')); if (f.startsWith(P.pictures + path.sep) && exists(f)) return f; }
+  if (path.isAbsolute(v) && exists(v) && /\.(png|jpe?g)$/i.test(v)) return v;
+  throw new Error('Vorlage nicht gefunden: ' + v + ' (erlaubt: "anhang", "letztes" oder die Adresse eines Bildes aus dem Chat)');
+}
 // aktueller Stand fuer die Statusleiste im Chat
 let imgState = { state: 'idle' }, strataPausedForImage = false;
 function imgStatus(patch) { imgState = Object.assign({}, imgState, patch); broadcast({ type: 'image', s: imgState }); }
@@ -1265,7 +1311,12 @@ async function generateImageNow(b) {
   const fmt = /hoch|portrait|port/i.test(b.format || '') ? 'hoch' : /quer|land|wide|breit/i.test(b.format || '') ? 'quer' : 'quadrat';
   const natural = small ? { hoch: [512, 768], quer: [768, 512], quadrat: [512, 512] }[fmt] : { hoch: [832, 1216], quer: [1216, 832], quadrat: [1024, 1024] }[fmt];
   let tw, th;
-  if (parseInt(b.width, 10) > 0 && parseInt(b.height, 10) > 0) { tw = r32(parseInt(b.width, 10)); th = r32(parseInt(b.height, 10)); }
+  const init = await resolveInitImage(b.init);
+  const initSize = init ? imageSize(init) : null;
+  if (initSize && !(parseInt(b.width, 10) > 0)) {       // Vorlage: gleiches Seitenverhaeltnis, Groesse wie gewohnt (2K)
+    const k = ((b.quality || settings.imageQuality) === 'normal' || small ? Math.sqrt((small ? 512 * 512 : 1024 * 1024) / (initSize.w * initSize.h)) : 2048 / Math.max(initSize.w, initSize.h));
+    tw = r32(initSize.w * k); th = r32(initSize.h * k);
+  } else if (parseInt(b.width, 10) > 0 && parseInt(b.height, 10) > 0) { tw = r32(parseInt(b.width, 10)); th = r32(parseInt(b.height, 10)); }
   else if (parseInt(b.width, 10) > 0 || parseInt(b.height, 10) > 0) { const k = (parseInt(b.width, 10) || parseInt(b.height, 10)) / Math.max(...natural); tw = r32(natural[0] * k); th = r32(natural[1] * k); }
   else if ((b.quality || settings.imageQuality) === 'normal' || small) { [tw, th] = natural; }
   else { const k = 2048 / Math.max(...natural); tw = r32(natural[0] * k); th = r32(natural[1] * k); }
@@ -1275,7 +1326,7 @@ async function generateImageNow(b) {
   const seed = Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : Math.floor(Math.random() * 2147483647);
   const n = Math.max(1, Math.min(4, parseInt(b.n, 10) || 1));
   const t0 = Date.now();
-  imgStatus({ state: 'prepare', model: m.label, prompt, width: tw, height: th, hires, started: t0, step: 0, steps: 0, pass: 1, images: null, error: null, preview: null });
+  imgStatus({ state: 'prepare', edit: !!init, model: m.label, prompt, width: tw, height: th, hires, started: t0, step: 0, steps: 0, pass: 1, images: null, error: null, preview: null });
   // Grafikspeicher: das Bildmodell braucht ~8-12 GB. Reicht der freie Speicher nicht, macht Strata kurz Pause
   let paused = false;
   if (strataState.up) {
@@ -1291,7 +1342,8 @@ async function generateImageNow(b) {
   const previewFile = path.join(P.temp, 'bild-vorschau.png'); try { fs.rmSync(previewFile, { force: true }); } catch { }
   const fp = {}; for (const [k, f] of Object.entries(m.files)) fp[k] = imgPath(f);
   const neg = m.negative ? [String(b.negative || '').trim().slice(0, 800), NEG_DEFAULT, IMG_STYLES[style].neg].filter(Boolean).join(', ') : '';
-  const args = m.args(fp).concat(['-p', fullPrompt], neg ? ['-n', neg] : [], [
+  const strength = Math.max(0.15, Math.min(0.9, parseFloat(b.strength) || 0.45));
+  const args = m.args(fp).concat(['-p', fullPrompt], neg ? ['-n', neg] : [], init ? ['-i', init, '--strength', String(strength)] : [], [
     '-W', String(w), '-H', String(h), '-s', String(seed), '-o', out,
     '--preview', 'proj', '--preview-path', previewFile, '--preview-interval', '2'],
     hires ? ['--hires', '--hires-width', String(tw), '--hires-height', String(th), '--hires-upscaler', 'Lanczos', '--hires-denoising-strength', String(m.hiresStrength || 0.35), '--hires-steps', String(m.hiresSteps || 12)] : [], [
@@ -1324,7 +1376,7 @@ async function generateImageNow(b) {
   const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.chatPort}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
   imgStatus({ state: 'done', images: images.map((x) => ({ url: x.url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '') })), seconds: secs });
   log(`Bild fertig in ${secs} s: ${files.join(', ')}`);
-  return { ok: true, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: secs, images, pausedStrata: paused };
+  return { ok: true, edited: init ? path.basename(init) : null, strength: init ? strength : null, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: secs, images, pausedStrata: paused };
 }
 function recentImages(limit = 60) {
   const out = [];

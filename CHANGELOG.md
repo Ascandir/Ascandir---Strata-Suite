@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.14.0
+- **Bilder anpassen statt neu malen:** Bisher hat der Agent bei „pass das Bild an, aber lass das meiste gleich“ ein ganz neues Bild gemalt – das Bild-Werkzeug konnte nur aus Text malen. Jetzt kann es eine **Vorlage** nehmen (Bild-zu-Bild): das Bild, das du in den Chat gelegt hast (z. B. von ChatGPT), dein zuletzt erzeugtes Bild oder ein beliebiges Bild aus dem Chat. Aufbau, Pose, Licht und Stil bleiben dabei weitgehend erhalten, die **Stärke** (0,2 fast gleich bis 0,8 stark verändert) bestimmt, wie viel sich ändert
+- Format und Seitenverhältnis kommen automatisch aus der Vorlage, gerendert wird wie gewohnt in 2K
+- Skill „Bild-Prompts“: der Agent beschreibt beim Anpassen das ganze Bild mit der Änderung, wählt die Stärke passend und korrigiert sie, wenn die Änderung nicht durchkommt oder das Bild zu anders wird. Auch kleine Korrekturen an eigenen Bildern laufen jetzt über die Vorlage – stabiler als nur der gleiche Seed
+
 ## 1.13.0
 - **Bild-Animation ist jetzt Teil des Chats:** die Karte erscheint direkt unter dem Aufruf des Bild-Werkzeugs im Verlauf (scrollt mit) statt über dem Chat zu schweben. Ist das Bild in der Antwort, verschwindet die Karte
 - **Kleinere Vorschau:** Karte und Bilder im Chat sind kleiner – zum Vergrößern einfach anklicken
