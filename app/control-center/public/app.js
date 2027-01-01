@@ -623,10 +623,10 @@ async function loadImages() {
   $('#imgState').textContent = s.installing ? 'wird installiert …' : s.ready ? (s.inChat ? `✅ ${s.modelLabel} · im Chat aktiv` : `${s.modelLabel} · im Chat aus`) : 'noch kein Bildmodell installiert';
   $('#imgReady').hidden = !s.models.some((m) => m.installed);
   $('#imgModels').innerHTML = s.models.map((m) => {
-    const badges = [m.active && m.installed ? '<span class="badge ok">aktiv</span>' : '', m.recommended ? '<span class="badge info">empfohlen</span>' : '', m.edit ? '<span class="badge info">Charakter-Treue</span>' : '',
+    const badges = [m.active && m.installed ? '<span class="badge ok">aktiv</span>' : '', m.recommended ? '<span class="badge info">empfohlen</span>' : '', m.video ? '<span class="badge info">Video</span>' : m.edit ? '<span class="badge info">Charakter-Treue</span>' : '',
       m.uncensored ? '<span class="badge uncens">unzensiert</span>' : '', m.custom ? '<span class="badge">eigenes</span>' : '', `<span class="badge">${esc(m.speed)}</span>`].join(' ');
     const btns = m.installing ? '<span class="muted">lädt …</span>'
-      : m.installed ? `${m.active || m.edit ? (m.edit ? '<span class="badge">automatisch bei Referenzbildern</span>' : '') : `<button class="btn small primary" data-imguse="${m.id}">Verwenden</button>`}<button class="btn small ghost" data-imgdel="${m.id}" data-gb="${m.sizeGb || ''}" data-label="${esc(m.label)}">Löschen</button>`
+      : m.installed ? `${m.active || m.edit ? (m.edit ? `<span class="badge">${m.video ? 'für Videos & GIFs' : 'automatisch bei Referenzbildern'}</span>` : '') : `<button class="btn small primary" data-imguse="${m.id}">Verwenden</button>`}<button class="btn small ghost" data-imgdel="${m.id}" data-gb="${m.sizeGb || ''}" data-label="${esc(m.label)}">Löschen</button>`
       : `<button class="btn small primary" data-imginst="${m.id}" data-gb="${m.sizeGb || ''}" data-label="${esc(m.label)}">⬇ Installieren${m.sizeGb ? ' · ' + m.sizeGb + ' GB' : ''}</button>${m.custom ? `<button class="btn small ghost" data-imgdel="${m.id}" data-gb="" data-label="${esc(m.label)}">Entfernen</button>` : ''}`;
     return `<div class="img-model${m.active && m.installed ? ' active' : ''}"><div><b>${esc(m.label)}</b> ${badges}<br><small class="muted">${esc(m.info)}</small><br><small class="muted">Lizenz: ${esc(m.license)}${m.url ? ` · <a href="${esc(m.url)}" target="_blank" rel="noopener">Modellseite</a>` : ''}</small></div><div class="img-model-btns">${btns}</div></div>`;
   }).join('');

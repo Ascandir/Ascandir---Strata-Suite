@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.19.0
+- **Videos und GIFs aus Bildern:** neues Modell **Wan 2.2 Fast (Video)** (Wan 2.2 TI2V 5B in der schnellen 3-Schritte-Fassung, ~17 GB, Apache 2.0). Im Chat z. B. „mach das letzte Bild lebendig“ oder „mach daraus ein GIF“ – der Agent beschreibt die Bewegung und die Suite macht ein 2–7 Sekunden langes Video (16 Bilder/s, ~480p), auf Wunsch zusätzlich ein GIF. Geht auch ganz ohne Bild, nur aus Text
+- Videos laufen direkt im Chat als Player (mit Vor-/Zurückspulen), GIFs erscheinen als Bild; gespeichert wird im Bilder-Ordner als MP4/GIF
+- Umwandeln in MP4/GIF übernimmt ffmpeg – ist es nicht installiert, lädt die Suite es automatisch in ihren eigenen Ordner
+- Die Animation im Chat zeigt auch den Fortschritt beim Video („Animiert dein Bild …“)
+
 ## 1.18.0
 - **Gleiche Figur, gleiches Gesicht – Charaktere:**
   - Neues Bildmodell **Qwen-Image-Edit 2511** (Charakter-Treue, ~22 GB): malt dieselbe Figur nach Referenzbildern in neuen Szenen, Posen und Outfits oder gleicht das Gesicht in einem anderen Bild an. Die Suite nimmt es automatisch, sobald Referenzbilder im Spiel sind; das Textverständnis läuft im Arbeitsspeicher

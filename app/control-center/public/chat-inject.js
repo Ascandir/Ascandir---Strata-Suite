@@ -89,7 +89,7 @@
   document.head.appendChild(css);
 
   // ---------------------------------------------------------------- Bild-Karte (im Chat unter dem Werkzeug-Aufruf)
-  const PH = { prepare: 'Bereitet vor', pausing: 'Strata macht Platz', loading: 'Lädt das Bildmodell', sampling: 'Malt dein Bild', upscaling: 'Verfeinert auf 2K', decoding: 'Letzter Schliff', done: 'Fertig', error: 'Das hat nicht geklappt' };
+  const PH = { encoding: 'Speichert als MP4/GIF', prepare: 'Bereitet vor', pausing: 'Strata macht Platz', loading: 'Lädt das Bildmodell', sampling: 'Malt dein Bild', upscaling: 'Verfeinert auf 2K', decoding: 'Letzter Schliff', done: 'Fertig', error: 'Das hat nicht geklappt' };
   const mmss = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
   let img = null, tick = null, inline = null, doneAt = 0;
   function makeInline() {
@@ -99,7 +99,7 @@
   }
   function toolWrapper() {
     const all = document.querySelectorAll('[data-component="tool-part-wrapper"]');
-    for (let i = all.length - 1; i >= 0; i--) if (/bild_erzeugen/.test(all[i].textContent || '')) return all[i];
+    for (let i = all.length - 1; i >= 0; i--) if (/bild_erzeugen|video_erzeugen/.test(all[i].textContent || '')) return all[i];
     return null;
   }
   function paint(card) {
@@ -111,7 +111,7 @@
     if (img.steps) pct = img.hires ? (img.pass === 2 ? 50 + 50 * img.step / img.steps : 50 * img.step / img.steps) : 100 * img.step / img.steps;
     if (img.state === 'done') pct = 100;
     card.querySelector('.bar i').style.width = Math.round(pct) + '%'; card.querySelector('.bar').style.display = running ? '' : 'none';
-    card.querySelector('.t1').textContent = (PH[img.state] || img.state) + (running ? ' …' : '');
+    card.querySelector('.t1').textContent = (img.video && img.state === 'sampling' ? 'Animiert dein Bild' : (PH[img.state] || img.state)) + (running ? ' …' : '');
     const el = img.started ? mmss((running ? Date.now() : img.started + (img.seconds || 0) * 1000) - img.started) : '';
     card.querySelector('.t2').textContent = img.state === 'error' ? (img.error || '') : [img.model, img.width ? img.width + '×' + img.height : '', img.steps && running ? `Schritt ${img.step}/${img.steps}` : '', el, img.queued ? img.queued + ' weitere warten' : ''].filter(Boolean).join(' · ');
     const src = img.state === 'done' && img.images && img.images[0] ? img.images[0].url : img.preview;
@@ -139,6 +139,15 @@
     if (/done|error/.test(s.state) && !/done|error/.test(was || '')) doneAt = Date.now();
     tick = setInterval(place, 1000); place();
   }
+  function videoPlayers() {
+    document.querySelectorAll('a[href*="/bilder/"][href$=".mp4"]:not([data-ss-video])').forEach((a) => {
+      a.setAttribute('data-ss-video', '1');
+      const v = document.createElement('video'); v.src = a.getAttribute('href'); v.controls = true; v.loop = true; v.muted = true; v.autoplay = true; v.playsInline = true;
+      v.style.cssText = 'display:block;max-width:min(100%,360px);max-height:480px;border-radius:12px;margin:6px 0;background:#000';
+      a.parentNode.insertBefore(v, a);
+    });
+  }
+  setInterval(videoPlayers, 1500);
   new MutationObserver(() => { if (img && (!inline || !inline.isConnected)) requestAnimationFrame(place); }).observe(document.documentElement, { childList: true, subtree: true });
 
   // ---------------------------------------------------------------- Bildmodell-Wahl neben der Modellauswahl unten

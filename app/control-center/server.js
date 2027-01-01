@@ -1074,6 +1074,18 @@ const IMG_MODELS = {
       '--cfg-scale', '2.5', '--sampling-method', 'euler', '--flow-shift', '3', '--steps', '30'],
     negative: false, prompts: 'anweisung',
   },
+  fastwan: {
+    label: 'Wan 2.2 Fast (Video)', uncensored: true, license: 'Apache 2.0 (frei, auch kommerziell)', video: true,
+    info: 'Macht aus einem Bild (oder nur aus Text) ein kurzes Video mit Bewegung, 2–7 Sekunden, dazu auf Wunsch ein GIF. Wan 2.2 TI2V 5B in der schnellen 3-Schritte-Fassung (FastWan). Etwa 3–10 Minuten pro Video.',
+    speed: 'gründlich', vram: 11000, family: 'wan',
+    files: { diffusion: ['fastwan2.2-ti2v-5b', 'fastwan2.2-ti2v-5b.safetensors', 9999660080, null, hf('FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers', 'transformer/diffusion_pytorch_model.safetensors')],
+      t5xxl: ['fastwan2.2-ti2v-5b', 'umt5-xxl-encoder-Q8_0.gguf', 6043068256, null, hf('city96/umt5-xxl-encoder-gguf', 'umt5-xxl-encoder-Q8_0.gguf')],
+      vae: ['fastwan2.2-ti2v-5b', 'wan2.2_vae.safetensors', 1409400960, null, hf('Comfy-Org/Wan_2.2_ComfyUI_Repackaged', 'split_files/vae/wan2.2_vae.safetensors')] },
+    args: (f) => ['-M', 'vid_gen', '--diffusion-model', f.diffusion, '--vae', f.vae, '--t5xxl', f.t5xxl, '--backend', 'te=cpu',
+      '--sampling-method', 'lcm', '--steps', '3', '--cfg-scale', '1', '--sigmas', '1,0.757,0.522,0', '--fps', '16',
+      '--vae-tiling', '--vae-tile-size', '256x256', '--offload-to-cpu'],
+    negative: false,
+  },
   qwen: {
     label: 'Qwen-Image 2.1 Turbo', uncensored: false, license: 'Qwen Research License (privat ok, nicht kommerziell)',
     info: 'Das bisherige Modell: sehr gut bei Text im Bild, Logos und sauberen Illustrationen, schnell (8 Schritte). Hat einen Inhaltsfilter.',
@@ -1112,14 +1124,14 @@ function allImgModels() { return Object.keys(IMG_MODELS).concat(customModels().m
 function activeImgModel() {
   const want = settings.imageModel && imgModel(settings.imageModel);
   if (want) return want;
-  const ready = allImgModels().find(modelReady);                                            // Altinstallation: Qwen war schon da
+  const ready = allImgModels().find((x) => modelReady(x) && !x.edit && !x.video);                                            // Altinstallation: Qwen war schon da
   return ready || imgModel('chroma');
 }
 const sdExe = () => findFile(P.imgEngine, IS_WIN ? 'sd-cli.exe' : 'sd-cli', 3);
 // alte Ablage (bis 1.8.1 lagen die Qwen-Dateien direkt in modelle/bild/qwen-image-2.1-turbo) bleibt gleich - passt schon
 function imageState() {
   const act = activeImgModel(), exe = sdExe();
-  const models = allImgModels().map((m) => ({ id: m.id, edit: !!m.edit, label: m.label, uncensored: m.uncensored, recommended: !!m.recommended, custom: !!m.custom, license: m.license, info: m.info, speed: m.speed,
+  const models = allImgModels().map((m) => ({ id: m.id, edit: !!m.edit || !!m.video, video: !!m.video, label: m.label, uncensored: m.uncensored, recommended: !!m.recommended, custom: !!m.custom, license: m.license, info: m.info, speed: m.speed,
     url: m.url || null, kind: m.kind || null, installed: modelReady(m), sizeGb: modelBytes(m) ? Math.round(modelBytes(m) / 1e8) / 10 : null, active: m.id === act.id,
     installing: !!runningJob('Bildmodell ' + m.label) }));
   return { engine: !!exe, model: act.id, modelLabel: act.label, ready: !!exe && modelReady(act), models, quant: QWEN_Q[settings.imageQuant] ? settings.imageQuant : 'Q8_0',
@@ -1175,7 +1187,8 @@ async function installImageModel(id, say, use = true) {
     const old = path.join(P.imgModels, 'gemeinsam', 't5-v1_1-xxl-encoder-Q8_0.gguf'); if (exists(old)) { fs.rmSync(old, { force: true }); say('Alte, kleinere Textdatei von Chroma entfernt (5 GB frei).'); }
   }
   if (m.custom) { const c = customModels().find((x) => x.id === id); if (c && !c.bytes) { c.bytes = fs.statSync(imgPath(m.files.model)).size; saveSettings(); } }
-  if (use && !m.edit) { settings.imageModel = id; saveSettings(); }
+  if (use && !m.edit && !m.video) { settings.imageModel = id; saveSettings(); }
+  if (m.video) await ensureFfmpeg(say);
   if (!mcpServers(readJson(P.ocJson, {})).bilder) {
     imagesToChat(true); ensureImageRules();
     await installSkillPkg('bild-prompts', { inline: 'bild-prompts' }, say, 'Bild-Prompts wie ChatGPT');
@@ -1313,6 +1326,7 @@ Wenn Tim ein Bild haben will („mal mir …“, „erstelle ein Bild von …“
 - **Lade vorher den Skill „bild-prompts“** und folge ihm: Wunsch wie ChatGPT in eine ausführliche englische Beschreibung umschreiben, Format wählen, Bild mit dem zurückgegebenen Markdown zeigen.
 - **Nachbessern / Bild anpassen:** soll das meiste gleich bleiben, mit **vorlage** arbeiten („letztes“ für dein letztes Bild, „anhang“ für ein Bild, das Tim in den Chat gelegt hat) und passender **staerke** – Einzelheiten im Skill. Sonst letzte Beschreibung nehmen, nur das Gewünschte ändern, **denselben seed** und **dasselbe modell** benutzen.
 - **Bildmodell:** Ohne Angabe gilt Tims Standard aus der Suite. Will Tim ein anderes („nimm Chroma“, „mach das mit Z-Image“), gib es im Feld **modell** an – welche installiert sind, steht in der Werkzeugbeschreibung.
+- **Videos / GIFs:** Werkzeug **video_erzeugen** (Bild lebendig machen, kurzes Video, GIF) – Ablauf im Skill.
 - **Gleiche Figur / gleiches Gesicht:** für wiederkehrende Figuren gibt es Charaktere (Werkzeuge **charakter_speichern**, **charaktere_liste**, Feld **charakter** bzw. **referenzen**) – Ablauf im Skill.
 - Ein Bild dauert je nach Modell 20 Sekunden bis 3 Minuten; läuft Strata gerade, pausiert die Suite es dafür kurz. Sag Tim das, wenn er fragt, warum es dauert.
 ${IMG_RULES_MARK}-ende
@@ -1330,6 +1344,91 @@ function generateImage(b) {
   const job = imgQueue.then(() => generateImageNow(b)).catch((e) => { if (imgState.state !== 'error') imgStatus({ state: 'error', error: e.message, started: imgState.started || Date.now() }); throw e; }).finally(() => { imgWaiting--; });
   imgQueue = job.catch(() => { });
   return job;
+}
+// ---- Videos: Wan 2.2 macht eine .avi, ffmpeg wandelt in MP4 (spielt im Chat) und auf Wunsch in ein GIF
+const ffmpegDir = () => path.join(ROOT, 'tools', 'ffmpeg');
+function ffmpegExe() { const own = findFile(ffmpegDir(), IS_WIN ? 'ffmpeg.exe' : 'ffmpeg', 4); return own || which('ffmpeg'); }
+async function ensureFfmpeg(say) {
+  if (ffmpegExe()) return;
+  say('Lade ffmpeg (wandelt Videos in MP4 und GIF) ...');
+  const a = await latestAsset('BtbN/FFmpeg-Builds', IS_WIN ? /ffmpeg-master-latest-win64-gpl\.zip$/ : /ffmpeg-master-latest-linux64-gpl\.tar\.xz$/);
+  const f = path.join(P.temp, a.name); await download(a.browser_download_url, f, say);
+  fs.rmSync(ffmpegDir(), { recursive: true, force: true }); fs.mkdirSync(ffmpegDir(), { recursive: true });
+  const r = IS_WIN ? await unzip(f, ffmpegDir()) : await run('tar', ['-xJf', f, '-C', ffmpegDir()]);
+  try { fs.unlinkSync(f); } catch { }
+  if (r.code !== 0 || !ffmpegExe()) throw new Error('ffmpeg konnte nicht entpackt werden: ' + (r.out || '').slice(-300));
+  if (!IS_WIN) fs.chmodSync(ffmpegExe(), 0o755);
+}
+function generateVideo(b) {
+  imgWaiting++;
+  const job = imgQueue.then(() => generateVideoNow(b)).catch((e) => { if (imgState.state !== 'error') imgStatus({ state: 'error', error: e.message, started: imgState.started || Date.now() }); throw e; }).finally(() => { imgWaiting--; });
+  imgQueue = job.catch(() => { });
+  return job;
+}
+async function generateVideoNow(b) {
+  const m = imgModel('fastwan');
+  if (!sdExe() || !m || !modelReady(m)) throw new Error('Für Videos braucht es das Modell „Wan 2.2 Fast (Video)“ – Tim kann es unter Modelle → Bildgenerator installieren (~17 GB).');
+  await ensureFfmpeg((t) => log('Video: ' + t));
+  const prompt = String(b.prompt || '').trim().slice(0, 3000); if (!prompt) throw new Error('Beschreibung der Bewegung fehlt');
+  const init = b.image ? await resolveInitImage(b.image) : null;
+  // Groesse: Wan 2.2 Fast ist auf ~480p trainiert (832x480); Seitenverhaeltnis aus dem Bild oder dem Format
+  const r16 = (v) => Math.max(256, Math.round(v / 32) * 32);
+  const src = init ? imageSize(init) : null;
+  const fmt = /hoch|portrait/i.test(b.format || '') ? [480, 832] : /quad/i.test(b.format || '') ? [640, 640] : [832, 480];
+  let w = fmt[0], h = fmt[1];
+  if (src) { const k = Math.sqrt(832 * 480 / (src.w * src.h)); w = r16(src.w * k); h = r16(src.h * k); }
+  const secs = Math.max(1, Math.min(7.5, parseFloat(b.seconds) || 5));
+  const frames = Math.round(secs * 16 / 4) * 4 + 1;                     // Wan braucht 4n+1 Bilder
+  const seed = Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : Math.floor(Math.random() * 2147483647);
+  const t0 = Date.now();
+  imgStatus({ state: 'prepare', video: true, model: m.label, prompt, width: w, height: h, hires: false, started: t0, step: 0, steps: 0, pass: 1, images: null, error: null, preview: init ? '/bilder/' + path.relative(P.pictures, init).split(path.sep).map(encodeURIComponent).join('/') : null });
+  let paused = false;
+  if (strataState.up) { const v = IS_LINUX ? linuxVram() : null; if (!v || v.free < m.vram) { imgStatus({ state: 'pausing' }); await strataStop(() => { }); paused = true; strataPausedForImage = true; } }
+  const now = new Date(), pad = (x) => String(x).padStart(2, '0');
+  const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const dir = path.join(P.pictures, day); fs.mkdirSync(dir, { recursive: true });
+  const slug = prompt.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'video';
+  const base = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${slug}-${seed}`;
+  const avi = path.join(P.temp, base + '.avi');
+  const fp = {}; for (const [k, f] of Object.entries(m.files)) fp[k] = imgPath(f);
+  const args = m.args(fp).concat(init ? ['-i', init] : [], ['-p', prompt, '-W', String(w), '-H', String(h), '--video-frames', String(frames), '-s', String(seed), '-o', avi, '--flash-attn', 'off,diffusion=on']);
+  const exe = sdExe();
+  const env = Object.assign({}, ENV); if (!IS_WIN) env.LD_LIBRARY_PATH = [path.dirname(exe), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+  imgStatus({ state: 'loading' });
+  let lastSent = 0;
+  const onData = (chunk) => {
+    const all = [...chunk.matchAll(/(\d+)\/(\d+)\s*-\s*[\d.]+\s*(?:s\/it|it\/s)/g)];
+    if (!all.length) { if (/decod/i.test(chunk)) imgStatus({ state: 'decoding' }); return; }
+    const mm = all[all.length - 1]; const st = parseInt(mm[1], 10), tot = parseInt(mm[2], 10);
+    if (Date.now() - lastSent > 400 || st === tot) { lastSent = Date.now(); imgStatus({ state: 'sampling', step: st, steps: tot }); }
+  };
+  let r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 60 * 60000, onData });
+  if (r.code !== 0 && !exists(avi) && /flash/i.test(r.out)) { const i = args.indexOf('--flash-attn'); args.splice(i, 2); r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 60 * 60000, onData }); }
+  if (paused) ensureStrataModel(settings.family, settings.model).catch((e) => log('Strata nach Video: ' + e.message)).finally(() => { strataPausedForImage = false; });
+  if (!exists(avi)) {
+    const tail = r.out.trim().split(/\r?\n/).slice(-6).join(' | ');
+    imgStatus({ state: 'error', error: tail.slice(0, 300) });
+    throw new Error('Das Video konnte nicht erzeugt werden: ' + tail);
+  }
+  imgStatus({ state: 'encoding' });
+  const ff = ffmpegExe();
+  const mp4 = path.join(dir, base + '.mp4');
+  const r1 = await run(ff, ['-y', '-loglevel', 'error', '-i', avi, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4], { timeout: 10 * 60000 });
+  if (r1.code !== 0 || !exists(mp4)) throw new Error('Umwandeln in MP4 fehlgeschlagen: ' + r1.out.slice(-300));
+  let gif = null;
+  if (b.gif) {
+    gif = path.join(dir, base + '.gif');
+    const gw = Math.min(480, w);
+    const r2 = await run(ff, ['-y', '-loglevel', 'error', '-i', mp4, '-vf', `fps=12,scale=${gw}:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4`, gif], { timeout: 10 * 60000 });
+    if (r2.code !== 0 || !exists(gif)) gif = null;
+  }
+  try { fs.unlinkSync(avi); } catch { }
+  const rel = (f) => '/bilder/' + path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/');
+  const total = Math.round((Date.now() - t0) / 1000);
+  imgStatus({ state: 'done', images: gif ? [{ url: rel(gif) }] : (init && init.startsWith(P.pictures) ? [{ url: rel(init) }] : null), video: rel(mp4), seconds: total });
+  log(`Video fertig in ${total} s: ${mp4}`);
+  return { ok: true, model: m.label, prompt, seed, width: w, height: h, frames, seconds: total, videoSeconds: Math.round((frames - 1) / 16 * 10) / 10,
+    video: { file: mp4, url: `http://127.0.0.1:${settings.chatPort}${rel(mp4)}` }, gif: gif ? { file: gif, url: `http://127.0.0.1:${settings.chatPort}${rel(gif)}` } : null, fromImage: init ? path.basename(init) : null };
 }
 // ---- Vorlage fuer "Bild anpassen" (img2img): letztes Bild, ein Bild aus dem Chat oder Tims Anhang
 function imageSize(file) {
@@ -1442,6 +1541,7 @@ let imgState = { state: 'idle' }, strataPausedForImage = false;
 function imgStatus(patch) { imgState = Object.assign({}, imgState, patch); broadcast({ type: 'image', s: imgState }); }
 async function generateImageNow(b) {
   let m = b.model ? (imgModel(b.model) || allImgModels().find((x) => x.label.toLowerCase().includes(String(b.model).toLowerCase()))) : activeImgModel();
+  if (m && m.video) throw new Error('Für Videos das Werkzeug video_erzeugen nehmen.');
   if (!m) throw new Error(`Unbekanntes Bildmodell "${b.model}". Installiert: ${allImgModels().filter(modelReady).map((x) => x.id + ' (' + x.label + ')').join(', ') || 'keins'}`);
   // Charakter: Beschreibung und Referenzbilder aus der Charakter-Liste
   const ch = b.character ? findCharacter(b.character) : null;
@@ -2268,7 +2368,7 @@ const routes = {
     const m = imgModel(b.model || activeImgModel().id); if (!m) throw new Error('Unbekanntes Bildmodell');
     return jobStart('Bildmodell ' + m.label, (say) => installImageModel(m.id, say, b.use !== false));
   },
-  'POST /api/images/use': async (b) => { const m = imgModel(b.model); if (!m) throw new Error('Unbekanntes Bildmodell'); if (m.edit) throw new Error(m.label + ' arbeitet nur mit Referenzbildern und wird automatisch benutzt – es kann nicht Standard sein.'); if (!modelReady(m)) throw new Error(m.label + ' ist noch nicht installiert'); settings.imageModel = m.id; saveSettings(); return { ok: true }; },
+  'POST /api/images/use': async (b) => { const m = imgModel(b.model); if (!m) throw new Error('Unbekanntes Bildmodell'); if (m.edit || m.video) throw new Error(m.label + (m.video ? ' macht Videos und wird dafür automatisch benutzt' : ' arbeitet nur mit Referenzbildern und wird automatisch benutzt') + ' – es kann nicht Standard sein.'); if (!modelReady(m)) throw new Error(m.label + ' ist noch nicht installiert'); settings.imageModel = m.id; saveSettings(); return { ok: true }; },
   'POST /api/images/delete': async (b) => deleteImageModel(b.model),
   'POST /api/images/custom': async (b) => { const c = await addCustomModel(b); return Object.assign({ model: c }, await jobStart('Bildmodell ' + c.label, (say) => installImageModel(c.id, say, true))); },
   'GET /api/characters': async () => characters().map((c) => ({ name: c.name, description: c.description, images: (c.images || []).map((f) => '/bilder/Charaktere/' + encodeURIComponent(safeName(c.name)) + '/' + f) })),
@@ -2295,6 +2395,7 @@ const routes = {
   'POST /api/images/civitai-key': async (b) => { const k = String(b.key || '').trim(); if (k) settings.civitaiKey = k; else delete settings.civitaiKey; saveSettings(); return { ok: true, set: !!k }; },
   'POST /api/images/chat': async (b) => { imagesToChat(!!b.on); if (b.on) { ensureImageRules(); if (!(settings.skillPkgs || {})['bild-prompts']) await installSkillPkg('bild-prompts', { inline: 'bild-prompts' }, () => { }, 'Bild-Prompts wie ChatGPT'); } return jobStart('Bilder im Chat ' + (b.on ? 'an' : 'aus'), async (say) => { if (oc) await ocRestart(say); }); },
   'POST /api/images/generate': async (b) => generateImage(b),
+  'POST /api/videos/generate': async (b) => generateVideo(b),
   'GET /api/images/status': async () => Object.assign({}, imgState, { strataPaused: strataPausedForImage }),
   'POST /api/images/quality': async (b) => { if (!['2k', 'normal'].includes(b.quality)) throw new Error('Unbekannte Qualitaet'); settings.imageQuality = b.quality; saveSettings(); return { ok: true }; },
   'POST /api/images/open': async () => { fs.mkdirSync(P.pictures, { recursive: true }); openFolder(P.pictures); return { ok: true }; },
@@ -2346,9 +2447,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.startsWith('/bilder/')) {   // erzeugte Bilder (fuer den Chat und die Galerie)
     const f = path.join(P.pictures, path.normalize(decodeURIComponent(url.pathname.slice(8))).replace(/^([\\/]|\.\.)+/, ''));
-    if (!f.startsWith(P.pictures + path.sep) || !/\.(png|jpe?g)$/i.test(f) || !exists(f)) { res.writeHead(404); return res.end('Nicht gefunden'); }
-    res.writeHead(200, { 'content-type': /\.png$/i.test(f) ? 'image/png' : 'image/jpeg', 'cache-control': 'max-age=86400', 'access-control-allow-origin': '*' });
-    return fs.createReadStream(f).pipe(res);
+    return sendMedia(req, res, f);
   }
   const p = url.pathname === '/' ? '/index.html' : url.pathname;
   const file = path.join(PUBLIC, path.normalize(p).replace(/^([\\/])+/, ''));
@@ -2362,15 +2461,27 @@ server.on('error', (e) => { log('Server-Fehler:', e.message); process.exit(1); }
 // Die Chat-Oberflaeche (OpenCode) erlaubt Bilder nur von ihrer eigenen Adresse. Darum laeuft der Chat ueber diesen
 // kleinen Vermittler: alles geht 1:1 an OpenCode weiter, nur /bilder/... liefert die Suite selbst - so erscheinen
 // erzeugte Bilder direkt im Chat.
-function serveImage(url, res) {
-  const f = path.join(P.pictures, path.normalize(decodeURIComponent(url.pathname.slice(8))).replace(/^([\\/]|\.\.)+/, ''));
-  if (!f.startsWith(P.pictures + path.sep) || !/\.(png|jpe?g)$/i.test(f) || !exists(f)) { res.writeHead(404); return res.end('Nicht gefunden'); }
-  res.writeHead(200, { 'content-type': /\.png$/i.test(f) ? 'image/png' : 'image/jpeg', 'cache-control': 'max-age=86400' });
+const MEDIA_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4' };
+function sendMedia(req, res, f) {
+  const type = MEDIA_TYPES[path.extname(f).toLowerCase()];
+  if (!f.startsWith(P.pictures + path.sep) || !type || !exists(f)) { res.writeHead(404); return res.end('Nicht gefunden'); }
+  const size = fs.statSync(f).size; const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+  if (m) {                                                           // Videos: Teilstuecke fuer Vor-/Zurueckspulen
+    const start = m[1] ? parseInt(m[1], 10) : 0, end = m[2] ? Math.min(parseInt(m[2], 10), size - 1) : size - 1;
+    if (start >= size) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
+    res.writeHead(206, { 'content-type': type, 'content-range': `bytes ${start}-${end}/${size}`, 'accept-ranges': 'bytes', 'content-length': end - start + 1, 'cache-control': 'max-age=86400' });
+    return fs.createReadStream(f, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { 'content-type': type, 'content-length': size, 'accept-ranges': 'bytes', 'cache-control': 'max-age=86400', 'access-control-allow-origin': '*' });
   fs.createReadStream(f).pipe(res);
+}
+function serveImage(url, res, req) {
+  const f = path.join(P.pictures, path.normalize(decodeURIComponent(url.pathname.slice(8))).replace(/^([\\/]|\.\.)+/, ''));
+  return sendMedia(req, res, f);
 }
 const chatProxy = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (req.method === 'GET' && url.pathname.startsWith('/bilder/')) return serveImage(url, res);
+  if (req.method === 'GET' && url.pathname.startsWith('/bilder/')) return serveImage(url, res, req);
   if (url.pathname === '/__suite/inject.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUBLIC, 'chat-inject.js')).pipe(res); }
   if (url.pathname === '/__suite/image-status') return send(res, 200, imgState);
   if (url.pathname === '/__suite/image-models' && req.method === 'GET') { const st = imageState(); return send(res, 200, { active: st.model, models: st.models.filter((x) => x.installed && !x.edit).map((x) => ({ id: x.id, label: x.label, uncensored: x.uncensored, speed: x.speed, active: x.active })) }); }

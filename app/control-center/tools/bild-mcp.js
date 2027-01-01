@@ -42,6 +42,18 @@ const CHAR_SAVE = {
     bild: { type: 'string', description: '"letztes", "anhang" oder Adresse eines Bildes aus dem Chat' },
     ersetzen: { type: 'boolean', description: 'true = bisherige Referenzbilder ersetzen' } }, required: ['name'] },
 };
+const VIDEO = {
+  name: 'video_erzeugen',
+  description: 'Macht auf Tims PC ein kurzes Video (2–7 Sekunden, MP4) aus einem Bild – oder nur aus Text – und auf Wunsch ein GIF. Dauert etwa 3–10 Minuten. '
+    + 'Nutze es, wenn Tim ein Bild „lebendig machen“, „animieren“, ein GIF oder ein kleines Video will. prompt auf Englisch: beschreib, WAS SICH BEWEGT und wie (Figur, Haare, Stoff, Kamera), ruhig und konkret, z. B. "She slowly turns her head toward the camera and smiles, her hair and veils sway gently in a warm breeze, lanterns flicker, slow push-in camera move."',
+  inputSchema: { type: 'object', properties: {
+    prompt: { type: 'string', description: 'Bewegung und Szene auf Englisch (2–5 Sätze), bei Bild als Start: das Bild kurz beschreiben und dann die Bewegung' },
+    bild: { type: 'string', description: 'Startbild: "letztes", "anhang" oder Adresse eines Bildes aus dem Chat. Weglassen = Video nur aus Text' },
+    dauer: { type: 'number', description: 'Länge in Sekunden, 2–7 (Standard 5)' },
+    gif: { type: 'boolean', description: 'Zusätzlich ein GIF erzeugen (z. B. für Discord)' },
+    format: { type: 'string', enum: ['hoch', 'quer', 'quadrat'], description: 'Nur ohne Startbild' },
+    seed: { type: 'integer' } }, required: ['prompt'] },
+};
 const CHAR_LIST = { name: 'charaktere_liste', description: 'Zeigt die gespeicherten Charaktere mit Beschreibung und Zahl der Referenzbilder.', inputSchema: { type: 'object', properties: {} } };
 function suiteReq(method, p, obj) {
   const body = obj ? JSON.stringify(obj) : null;
@@ -89,7 +101,7 @@ async function toolList() {
     t.description += '\nGespeicherte Charaktere: ' + chars.map((c) => `${c.name} (${c.images.length} Referenzbild${c.images.length === 1 ? '' : 'er'})`).join(', ');
   }
   if (!inst.some((m) => m.id === 'qwenedit')) t.description += '\nHinweis: Qwen-Image-Edit ist nicht installiert – referenzen gehen erst, wenn Tim es unter Modelle → Bildgenerator installiert. charakter wirkt bis dahin nur über die gespeicherte Beschreibung.';
-  return [t, CHAR_SAVE, CHAR_LIST];
+  return [t, CHAR_SAVE, CHAR_LIST, VIDEO];
 }
 
 function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
@@ -105,6 +117,16 @@ async function handle(m) {
     try { const r = await suiteReq('POST', '/api/characters/save', { name: a.name, description: a.beschreibung, image: a.bild, replace: !!a.ersetzen });
       return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `Charakter „${r.name}“ gespeichert (${r.images} Referenzbild${r.images === 1 ? '' : 'er'}). Für neue Bilder dieser Figur: bild_erzeugen mit charakter: "${r.name}".` }] } });
     } catch (e) { return send({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Speichern fehlgeschlagen: ' + e.message }] } }); }
+  }
+  if (m.method === 'tools/call' && m.params && m.params.name === 'video_erzeugen') {
+    const a = m.params.arguments || {};
+    try {
+      const r = await suiteReq('POST', '/api/videos/generate', { prompt: a.prompt, image: a.bild, seconds: a.dauer, gif: !!a.gif, format: a.format, seed: a.seed });
+      const text = `Video fertig in ${r.seconds} s mit ${r.model} (${r.width}x${r.height}, ${r.videoSeconds} Sekunden, seed ${r.seed}${r.fromImage ? ', aus Bild ' + r.fromImage : ''}).\n`
+        + `Zeig es Tim, indem du genau diese Zeilen unverändert in deine Antwort schreibst:\n[▶ Video ansehen](${r.video.url})\n${r.gif ? `![GIF](${r.gif.url})\n` : ''}\n`
+        + `Gespeichert unter: ${r.video.file}${r.gif ? ', ' + r.gif.file : ''}`;
+      return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } });
+    } catch (e) { return send({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Video fehlgeschlagen: ' + e.message }] } }); }
   }
   if (m.method === 'tools/call' && m.params && m.params.name === 'charaktere_liste') {
     const list = await suiteReq('GET', '/api/characters').catch(() => []);
