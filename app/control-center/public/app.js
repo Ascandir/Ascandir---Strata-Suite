@@ -650,7 +650,7 @@ async function loadImages() {
     });
   }).catch(() => { });
   const chroma = s.models.find((m) => m.id === 'chroma');
-  $('#chromaQRow').hidden = !(chroma && chroma.installed); $('#chromaQuality').value = s.chromaQuality || 'max';
+  $('#chromaQRow').hidden = !(chroma && chroma.installed); $('#hiresMode').value = s.hiresMode || 'clean'; $('#chromaQuality').value = s.chromaQuality || 'max';
   $('#loraFamily').innerHTML = '<option value="">Modell: automatisch</option>' + s.loraFamilies.map((f) => `<option value="${f.id}">${esc(f.label)}</option>`).join('');
   $('#loraList').innerHTML = s.loras.map((l) => `<div class="img-model"><div><label class="toggle-row" style="margin:0"><input type="checkbox" data-loraon="${l.id}" ${l.on ? 'checked' : ''}> <b>${esc(l.label)}</b></label>
       <small class="muted">für ${esc(l.familyLabel)}${l.trigger ? ' · Stichwort: ' + esc(l.trigger) : ''}${l.url ? ` · <a href="${esc(l.url)}" target="_blank" rel="noopener">Seite</a>` : ''}${l.installing ? ' · lädt …' : l.installed ? '' : ' · <b>nicht geladen</b>'}</small></div>
@@ -686,6 +686,7 @@ $('#btnImgCustom').onclick = async () => {
 };
 $('#btnCivitaiKey').onclick = () => api('/api/images/civitai-key', { key: $('#civitaiKey').value }).then((r) => { $('#civitaiKey').value = ''; toast(r.set ? 'Schlüssel gespeichert' : 'Schlüssel entfernt'); loadImages(); }).catch((e) => toast(e.message, true));
 $('#imgChat').onchange = () => api('/api/images/chat', { on: $('#imgChat').checked }).then(() => { toast($('#imgChat').checked ? 'Der Agent kann jetzt Bilder erzeugen' : 'Bilder im Chat aus'); loadImages(); }).catch((e) => toast(e.message, true));
+$('#hiresMode').onchange = () => api('/api/images/hires-mode', { mode: $('#hiresMode').value }).then(() => toast('Gespeichert')).catch((e) => toast(e.message, true));
 $('#chromaQuality').onchange = () => api('/api/images/chroma-quality', { quality: $('#chromaQuality').value }).then(() => toast('Chroma-Qualität gespeichert')).catch((e) => toast(e.message, true));
 $('#btnLoraAdd').onclick = async () => {
   const url = $('#loraUrl').value.trim(); if (!url) return toast('Bitte einen Link einfügen', true);

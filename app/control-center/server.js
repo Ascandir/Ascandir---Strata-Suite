@@ -1136,7 +1136,7 @@ function imageState() {
     installing: !!runningJob('Bildmodell ' + m.label) }));
   return { engine: !!exe, model: act.id, modelLabel: act.label, ready: !!exe && modelReady(act), models, quant: QWEN_Q[settings.imageQuant] ? settings.imageQuant : 'Q8_0',
     installing: !!runningJob('Bildgenerator') || models.some((m) => m.installing), sizeGb: Math.round(modelBytes(act) / 1e8) / 10,
-    inChat: !!mcpServers(readJson(P.ocJson, {})).bilder, civitaiKey: !!settings.civitaiKey, chromaQuality: settings.chromaQuality === 'standard' ? 'standard' : 'max',
+    inChat: !!mcpServers(readJson(P.ocJson, {})).bilder, civitaiKey: !!settings.civitaiKey, chromaQuality: settings.chromaQuality === 'standard' ? 'standard' : 'max', hiresMode: settings.hiresMode === 'detail' ? 'detail' : 'clean',
     loras: loras().map((l) => ({ id: l.id, label: l.label, family: l.family, familyLabel: LORA_FAMILIES[l.family], weight: l.weight, on: !!l.on, trigger: l.trigger, url: l.page, installed: loraReady(l), installing: !!runningJob('LoRA ' + l.label) })),
     loraFamilies: Object.entries(LORA_FAMILIES).map(([id, label]) => ({ id, label })) };
 }
@@ -1582,11 +1582,17 @@ async function generateImageNow(b) {
   let w = tw, h = th, hires = false;
   // mit Vorlage direkt in der Zielgroesse: der Bildaufbau kommt aus der Vorlage (keine doppelten Koerper) und ein
   // zweiter 2K-Durchgang wuerde das Bild nur noch weiter von der Vorlage wegbringen
-  if (!init && !m.noHires && tw * th > basePx * 1.4) { const k = Math.sqrt(basePx / (tw * th)); w = Math.max(256, Math.round(tw * k / 64) * 64); h = Math.max(256, Math.round(th * k / 64) * 64); hires = true; }
+  // Alles ueber ~1,4 MP malen die Modelle nicht sauber (FLUX/Chroma bekommen dann waagerechte Streifen). Darum in ~1 MP malen und
+  // danach hochskalieren: "sauber" = KI-Hochskalierer (RealESRGAN) + Verkleinern aufs Ziel, "detail" = zweiter Malschritt in 2K (alt)
+  let upscale = false;
+  if (!m.noHires && tw * th > basePx * 1.4) {
+    const k = Math.sqrt(basePx / (tw * th)); w = Math.max(256, Math.round(tw * k / 64) * 64); h = Math.max(256, Math.round(th * k / 64) * 64);
+    if (settings.hiresMode === 'detail' && !init) hires = true; else upscale = true;
+  }
   const seed = Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : Math.floor(Math.random() * 2147483647);
   const n = Math.max(1, Math.min(4, parseInt(b.n, 10) || 1));
   const t0 = Date.now();
-  imgStatus({ state: 'prepare', edit: !!init, model: m.label, prompt, width: tw, height: th, hires, started: t0, step: 0, steps: 0, pass: 1, images: null, error: null, preview: null });
+  imgStatus({ state: 'prepare', edit: !!init, model: m.label, prompt, width: tw, height: th, hires: hires || upscale, started: t0, step: 0, steps: 0, pass: 1, images: null, error: null, preview: null });
   // Grafikspeicher: das Bildmodell braucht ~8-12 GB. Reicht der freie Speicher nicht, macht Strata kurz Pause
   let paused = false;
   if (strataState.up) {
@@ -1605,7 +1611,7 @@ async function generateImageNow(b) {
   const boxes = init ? parseBoxes(b.area) : null;
   const strength = Math.max(0.1, Math.min(0.9, parseFloat(b.strength) || (boxes ? 0.65 : 0.35)));
   let maskFile = null;
-  if (boxes) { maskFile = path.join(P.temp, 'bild-maske.png'); writeMask(maskFile, tw, th, boxes); }
+  if (boxes) { maskFile = path.join(P.temp, 'bild-maske.png'); writeMask(maskFile, w, h, boxes); }
   const lo = loraArgs(m);
   if (ch && ch.description && !m.edit) fullPrompt = ch.description + '\n' + fullPrompt;     // gleiche Figur: feste Beschreibung vorneweg
   const args = m.args(fp).concat(lo.args, refs.flatMap((r) => ['-r', r]), ['-p', fullPrompt + lo.prompt], neg ? ['-n', neg] : [], init ? ['-i', init, '--strength', String(strength)] : [], maskFile ? ['--mask', maskFile] : [], [
@@ -1638,10 +1644,32 @@ async function generateImageNow(b) {
     imgStatus({ state: 'error', error: tail.slice(0, 300) });
     throw new Error('Das Bild konnte nicht erzeugt werden: ' + tail + hint);
   }
+  if (upscale) {
+    imgStatus({ state: 'upscaling', step: 0, steps: 0 });
+    for (const f of files) await upscaleTo(f, tw, th, exe, env).catch((er) => log('Hochskalieren: ' + er.message));
+  }
+  const total = Math.round((Date.now() - t0) / 1000);
   const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.chatPort}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
-  imgStatus({ state: 'done', images: images.map((x) => ({ url: x.url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '') })), seconds: secs });
-  log(`Bild fertig in ${secs} s: ${files.join(', ')}`);
-  return { ok: true, refs: refs.map((r) => path.basename(r)), switchedFrom: switched, character: ch ? ch.name : null, loras: lo.used || [], edited: init ? path.basename(init) : null, strength: init ? strength : null, area: boxes, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: secs, images, pausedStrata: paused };
+  imgStatus({ state: 'done', images: images.map((x) => ({ url: x.url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '') })), seconds: total });
+  log(`Bild fertig in ${total} s: ${files.join(', ')}`);
+  return { ok: true, refs: refs.map((r) => path.basename(r)), switchedFrom: switched, character: ch ? ch.name : null, loras: lo.used || [], edited: init ? path.basename(init) : null, strength: init ? strength : null, area: boxes, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: total, images, pausedStrata: paused };
+}
+// KI-Hochskalierer (RealESRGAN x4plus, BSD-Lizenz, ~64 MB) + Verkleinern auf die Zielgroesse mit ffmpeg (Lanczos)
+const UPSCALER = ['gemeinsam', 'RealESRGAN_x4plus.pth', null, null, 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth'];
+async function upscaleTo(file, tw, th, exe, env) {
+  await ensureFfmpeg((t) => log('Bild: ' + t));
+  const ff = ffmpegExe(); const tmp = path.join(P.temp, 'hoch-' + path.basename(file));
+  let big = null;
+  try {
+    if (!imgFileOk(UPSCALER)) await downloadChecked(UPSCALER[4], imgPath(UPSCALER), null, null, (t) => log('Bild: ' + t));
+    const r = await run(exe, ['-M', 'upscale', '--upscale-model', imgPath(UPSCALER), '-i', file, '-o', tmp], { cwd: path.dirname(exe), env, timeout: 10 * 60000 });
+    if (r.code === 0 && exists(tmp)) big = tmp; else log('KI-Hochskalierer: ' + r.out.trim().split(/\r?\n/).slice(-3).join(' | '));
+  } catch (e) { log('KI-Hochskalierer: ' + e.message); }
+  // ohne KI-Hochskalierer: nur Lanczos (weicher, aber sauber)
+  const out = path.join(P.temp, 'ziel-' + path.basename(file));
+  const r2 = await run(ff, ['-y', '-loglevel', 'error', '-i', big || file, '-vf', `scale=${tw}:${th}:flags=lanczos`, out], { timeout: 5 * 60000 });
+  if (r2.code !== 0 || !exists(out)) throw new Error('Verkleinern fehlgeschlagen: ' + r2.out.slice(-200));
+  fs.copyFileSync(out, file); for (const f of [tmp, out]) { try { fs.unlinkSync(f); } catch { } }
 }
 function recentImages(limit = 60) {
   const out = [];
@@ -2378,6 +2406,7 @@ const routes = {
     try { fs.rmSync(charDir(c.name), { recursive: true, force: true }); } catch { }
     settings.characters = characters().filter((x) => x !== c); saveSettings(); return { ok: true };
   },
+  'POST /api/images/hires-mode': async (b) => { settings.hiresMode = b.mode === 'detail' ? 'detail' : 'clean'; saveSettings(); return { ok: true }; },
   'POST /api/images/chroma-quality': async (b) => { settings.chromaQuality = b.quality === 'standard' ? 'standard' : 'max'; saveSettings(); return { ok: true }; },
   'POST /api/images/lora/add': async (b) => { const l = await addLora(b); return Object.assign({ lora: l }, await jobStart('LoRA ' + l.label, (say) => installLora(l.id, say))); },
   'POST /api/images/lora/install': async (b) => { const l = loras().find((x) => x.id === b.id); if (!l) throw new Error('LoRA nicht gefunden'); return jobStart('LoRA ' + l.label, (say) => installLora(l.id, say)); },

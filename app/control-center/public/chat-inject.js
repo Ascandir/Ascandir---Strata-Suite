@@ -89,7 +89,7 @@
   document.head.appendChild(css);
 
   // ---------------------------------------------------------------- Bild-Karte (im Chat unter dem Werkzeug-Aufruf)
-  const PH = { encoding: 'Speichert als MP4/GIF', prepare: 'Bereitet vor', pausing: 'Strata macht Platz', loading: 'Lädt das Bildmodell', sampling: 'Malt dein Bild', upscaling: 'Verfeinert auf 2K', decoding: 'Letzter Schliff', done: 'Fertig', error: 'Das hat nicht geklappt' };
+  const PH = { encoding: 'Speichert als MP4/GIF', prepare: 'Bereitet vor', pausing: 'Strata macht Platz', loading: 'Lädt das Bildmodell', sampling: 'Malt dein Bild', upscaling: 'Schärft auf 2K', decoding: 'Letzter Schliff', done: 'Fertig', error: 'Das hat nicht geklappt' };
   const mmss = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
   let img = null, tick = null, inline = null, doneAt = 0;
   function makeInline() {

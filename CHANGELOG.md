@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.19.1
+- **Fix: waagerechte Streifen in Bildern.** Die kamen vom zweiten Malschritt in 2K: Chroma und andere FLUX-Modelle sind auf ~1 Megapixel trainiert und bekommen darüber feine waagerechte Linien – mal mehr, mal weniger, je nach Bild. Jetzt wird immer in ~1 MP gemalt und danach mit einem **KI-Hochskalierer (RealESRGAN, ~64 MB, lädt beim ersten Mal)** sauber auf 2K gebracht. Das gilt auch beim Anpassen mit Vorlage
+- Wer lieber den alten Weg will (mehr neu gemalte Details, aber Streifen möglich): Modelle → Bildgenerator → „Weg zu 2K“ → „Mehr Details“
+
 ## 1.19.0
 - **Videos und GIFs aus Bildern:** neues Modell **Wan 2.2 Fast (Video)** (Wan 2.2 TI2V 5B in der schnellen 3-Schritte-Fassung, ~17 GB, Apache 2.0). Im Chat z. B. „mach das letzte Bild lebendig“ oder „mach daraus ein GIF“ – der Agent beschreibt die Bewegung und die Suite macht ein 2–7 Sekunden langes Video (16 Bilder/s, ~480p), auf Wunsch zusätzlich ein GIF. Geht auch ganz ohne Bild, nur aus Text
 - Videos laufen direkt im Chat als Player (mit Vor-/Zurückspulen), GIFs erscheinen als Bild; gespeichert wird im Bilder-Ordner als MP4/GIF
