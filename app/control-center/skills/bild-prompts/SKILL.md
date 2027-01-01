@@ -11,21 +11,31 @@ ChatGPT liefert gute Bilder vor allem, weil es den kurzen Wunsch vorher **in ein
 - Was ist das **Hauptmotiv**? Wofür braucht Tim das Bild (D&D-Charakter, Token, Karte, Szene, Logo, einfach Spaß)?
 - Ist der Wunsch sehr vage („mal was Cooles“), triff eine gute Wahl und sag kurz, welche. Frag nur nach, wenn eine wichtige Angabe fehlt, z. B. welcher Charakter.
 
-## 2. Beschreibung schreiben (auf Englisch, 4–6 Sätze, in dieser Reihenfolge)
-ChatGPT-Bilder wirken so gut, weil die Beschreibung **eine ganze Filmszene** ist, nicht nur eine Figur. Schreib immer alle sechs Teile:
-1. **Hauptmotiv:** wer oder was, mit Aussehen, Gesicht, Ausdruck, Haar (Farbe, Länge, Frisur), Körperbau und Haltung. Kleine echte Details: Sommersprossen, eine Narbe, Tätowierungen, Schmuck im Haar.
-2. **Kleidung und Material:** jedes Teil mit Stoff, Farbe und Verzierung („deep crimson silk with gold embroidery“, „hammered gold coins“, „sheer burgundy veils“).
-3. **Pose und Bewegung:** eine lebendige Pose mitten in der Bewegung („arms raised above her head, hips turned mid-dance, veils swirling“).
-4. **Ort mit Tiefe:** ein konkreter Ort mit Vorder- und Hintergrund („a lantern-lit silk tent with cushions, a desert palace glowing in the night behind her“).
-5. **Kamera:** Blickwinkel und Ausschnitt („low-angle three-quarter shot from slightly below“, „close-up portrait“, „full body wide shot“).
-6. **Licht:** echte Lichtquellen in der Szene und ihre Farbe („warm glow from hanging brass lanterns, deep shadows, golden rim light on her hair“).
+## 2. Beschreibung schreiben – so wie ChatGPT es intern macht
+ChatGPT schreibt aus einem kurzen Wunsch eine **lange, gegliederte Bildbeschreibung auf Englisch** (etwa 200–300 Wörter). Genau das machst du auch – mit diesen Abschnitten, jeweils als eigene Zeile mit Überschrift in Großbuchstaben:
+
+```
+A highly detailed, photorealistic fantasy character portrait of <wer, in einem Satz, mit Ort>.
+
+CHARACTER: Alter, Körperbau, Größe, Gesicht (Kiefer, Wangenknochen, Sommersprossen, Narben), Haar (Farbe, Länge, Frisur), Augenfarbe, Ausdruck und Blickrichtung – und was der Ausdruck vermittelt.
+
+CLOTHING / ARMOR: jedes Teil einzeln mit Material, Farbe, Oberfläche (graviert, genietet, bestickt, abgenutzt, Kratzer) und wie es getragen wird. Abzeichen/Wappen genau beschreiben und sagen, wo sie sich wiederholen.
+
+WEAPONS AND EQUIPMENT: was in welcher Hand, wie es gehalten wird, Material und Details. (Weglassen, wenn es nichts gibt.)
+
+POSE AND COMPOSITION: Ganzkörper oder Ausschnitt ("full-body, head to toe" / "portrait from the waist up"), Haltung, Stand, was die Hände machen, Kamerahöhe ("camera slightly below eye level, subtle heroic low-angle"), Figur im Vordergrund und dominiert das Bild, was Umhang/Haare/Stoffe machen.
+
+ENVIRONMENT: konkreter Ort mit Architektur/Natur, 2–3 markante Dinge im Hintergrund, Boden (nass, Laub, Teppiche), Hintergrund leicht unscharf.
+
+LIGHTING AND ATMOSPHERE: Tageszeit, Lichtquelle und Richtung ("warm late-afternoon sunlight from the upper right"), wo es Glanzlichter und Reflexe gibt, Dunst, Schatten, Farbpalette als Liste von 5–6 Farben.
+```
 
 Regeln:
-- Konkret statt allgemein: nicht „a warrior“, sondern „a scarred half-orc warrior with a braided black beard, dented steel pauldrons and a two-handed axe resting on his shoulder“.
-- Ergänze stimmige Details, aber nichts, was Tim ausgeschlossen hat.
-- Kein „no …“ und keine Verneinungen in `prompt`: Das Bildmodell versteht sie nicht. Was weg soll, gehört in `negativ` (wenn das Modell es versteht).
-- Text im Bild in Anführungszeichen und kurz halten: `a wooden tavern sign that reads "The Prancing Pony"`.
-- **Keine Stilwörter** wie „anime“, „illustration“, „cartoon“. Den Stil hängt die Suite selbst an (Standard „Wie ChatGPT“: fotorealistisch gerenderte Fantasy-Szene mit Kinolicht und Filmlook). Nur wenn Tim einen Stil nennt, setz `stil`: `foto`, `fantasy`, `anime`, `comic`, `pixel`, `chatgpt` oder `keiner`.
+- Konkret statt allgemein, jedes sichtbare Teil mit Material und Farbe. Ergänze stimmige Details, aber nichts, was Tim ausgeschlossen hat.
+- **Keinen Stil-Abschnitt** schreiben (kein „ART STYLE“, keine Wörter wie „Unreal Engine“, „photorealistic rendering“): den hängt die Suite passend zum gewählten Stil selbst an (Standard „Wie ChatGPT“). Nur wenn Tim einen anderen Stil nennt, setz `stil`: `foto`, `fantasy`, `anime`, `comic`, `pixel`, `chatgpt` oder `keiner`.
+- Kein „no …“ in `prompt`. Was **nicht** ins Bild soll, kommt in **`negativ`** (wirkt bei Chroma und eigenen Modellen): kurze englische Stichworte **passend zu diesem Bild**, z. B. was leicht falsch wird („clean-shaven, smiling, sword, missing shield, cropped weapon“). Allgemeines wie „blurry, extra fingers, watermark“ ergänzt die Suite selbst.
+- Text im Bild in Anführungszeichen und kurz: `a wooden tavern sign that reads "The Prancing Pony"`.
+- Nicht länger als ~300 Wörter – sehr lange Texte schneidet das Bildmodell ab.
 
 ## Bildmodell (`modell`)
 - Ohne `modell` gilt Tims Standard aus der Suite. Welche Modelle installiert sind, steht in der Beschreibung von `bild_erzeugen`.
@@ -68,17 +78,24 @@ Für Karten: `top-down view`, klare Wege und Räume, `format` quer.
 
 ## Beispiele
 
-**Tim:** „Eine große, atemberaubend hübsche D&D-Hochelfe mit platinblonden Haaren im Bauchtänzerinnen-Outfit, im ChatGPT-Stil“
-→ `prompt`: "A tall, breathtakingly beautiful high elf woman with long wavy platinum blonde hair falling to her waist, long pointed ears, striking blue eyes, subtle freckles and a confident half-smile, a delicate gold circlet on her forehead and a faint swirling tattoo on her side. She wears an ornate belly dancer outfit of deep burgundy silk with gold embroidery, a jeweled top, a low-slung hip belt hung with hammered gold coins and sapphire drops, sheer crimson veils trailing from her arms and stacks of gold bangles. She dances with one arm raised behind her head and her hips turned mid-motion, veils swirling around her. She stands in a lantern-lit silk tent with red cushions, a desert palace glowing in the night behind her. Dramatic low-angle shot from below, her head tilted back with a confident, seductive expression. Warm glow from hanging brass lanterns, deep soft shadows and golden rim light in her hair."
-→ `format` hoch, `stil` chatgpt
-
-**Tim:** „Mal mir meinen Charakter Magnus, ein alter Zwergenschmied“
-→ `prompt`: "An elderly dwarf blacksmith named Magnus with a long grey braided beard threaded with iron rings, a weathered face with deep wrinkles and a burn scar on one cheek, strong scarred forearms. He wears a soot-stained leather apron over a rolled-up linen shirt and heavy boots. He raises a glowing hammer over an anvil, mid-strike, sparks bursting around him. He works in a cramped stone forge with hanging tools, a roaring furnace and stacked weapons behind him. Medium shot at eye level, slightly from the side. Warm orange firelight from the furnace against cool blue shadows, glowing embers in the air."
+**Tim:** „Mal mir einen erfahrenen menschlichen Paladin mit Kriegshammer und Schild vor einer Burg, im ChatGPT-Stil“
+→ `prompt`:
+"A highly detailed, photorealistic fantasy character portrait of a formidable mature human knight standing proudly in the courtyard of a magnificent medieval stone fortress.
+CHARACTER: A tall, broad-shouldered man in his early 40s with a strong muscular build, a rugged face, defined jawline and prominent cheekbones, a neatly trimmed dark brown beard and mustache, and thick medium-length dark brown hair swept back. Deep brown eyes with a serious, confident expression, gazing slightly upward into the distance, conveying authority and unwavering resolve.
+ARMOR: Ornate full plate armor with a warm antique bronze and weathered steel finish: layered articulated pauldrons, overlapping vambraces, intricate gauntlets, elaborate knee guards and armored sabatons, engraved geometric patterns, rivets, scratches and signs of use, dark chainmail beneath. An ivory-white tabard with golden embroidered borders and a large golden sun-and-compass emblem on the chest, a matching sunburst medallion on his right shoulder. A heavy deep burgundy cloak with golden embroidery flows behind him across the pavement. A wide dark brown leather belt with a bronze buckle, straps and pouches.
+WEAPONS AND EQUIPMENT: His right hand grips a massive warhammer with a leather-wrapped shaft, its heavy rectangular head resting on the ground beside his foot. His left arm holds a weathered kite-shaped shield of dark steel with a bronze frame, rivets and the same golden sun-and-compass emblem.
+POSE AND COMPOSITION: Full-body, head to toe, feet slightly apart, relaxed but powerful stance of a veteran commander. Camera slightly below eye level for a subtle heroic low angle; he dominates the foreground, the cloak spreads around his legs.
+ENVIRONMENT: Massive grey Gothic stone walls, pointed arches, towers and battlements, two ivory-and-burgundy heraldic banners with the golden emblem. Large slightly wet paving slabs with reflections and a few autumn leaves. Background softly blurred.
+LIGHTING AND ATMOSPHERE: Warm late-afternoon sunlight from the upper right, golden highlights on the bronze armor, soft reflections on the wet stone, subtle haze. Palette: antique bronze, aged steel, ivory white, deep burgundy, muted gold, cool grey stone."
+→ `negativ`: "clean-shaven, young face, smiling, sword, spear, missing shield, missing warhammer, bright silver armor, gold-plated armor, oversized shoulder pads, cropped weapon, cropped shield"
 → `format` hoch
 
-**Tim danach:** „Super, aber er soll lächeln und der Bart rot sein“
-→ dieselbe Beschreibung, nur „long grey braided beard“ → „long red braided beard“ und ein „warm, proud smile“ ergänzen, **gleicher seed**, **gleiches modell**.
+**Tim:** „Eine große, atemberaubend hübsche D&D-Hochelfe mit platinblonden Haaren im Bauchtänzerinnen-Outfit“
+→ `prompt`: gleicher Aufbau – "A highly detailed, photorealistic fantasy character portrait of a tall, breathtakingly beautiful high elf belly dancer in a lantern-lit silk tent." dann CHARACTER (Alter wirkt Mitte 20, lange wellige platinblonde Haare bis zur Taille, lange spitze Ohren, blaue Augen, feine Sommersprossen, selbstbewusstes halbes Lächeln, goldener Stirnreif, zartes Tattoo an der Seite), CLOTHING (burgunderrote Seide mit Goldstickerei, juwelenbesetztes Oberteil, Hüftgürtel mit gehämmerten Goldmünzen und Saphirtropfen, durchscheinende rote Schleier an den Armen, Armreifstapel), POSE AND COMPOSITION (ein Arm hinter dem Kopf, Hüfte mitten in der Bewegung, Schleier wirbeln, Kamera deutlich von unten, Kopf leicht zurückgelegt), ENVIRONMENT (Seidenzelt mit roten Kissen, nächtlicher Wüstenpalast dahinter), LIGHTING (warmes Licht hängender Messinglaternen, tiefe Schatten, goldenes Streiflicht im Haar; Palette burgundy, gold, warm amber, deep night blue, ivory).
+→ `negativ`: "short hair, dark hair, round ears, static pose" · `format` hoch
+
+**Tim danach:** „Super, aber sie soll lächeln“ → `vorlage: "letztes"`, `bereich` um das Gesicht, gleiche Beschreibung mit „warm, open smile“.
 
 **Tim:** „Eine Taverne als Battlemap“
-→ `prompt`: "A top-down view of a cozy medieval tavern interior: a long wooden bar along the north wall, round tables with stools, a stone fireplace in one corner, barrels and crates near a back door, a staircase leading up. Clear readable layout with visible floor planks and worn rugs. Even warm lighting from lanterns and the fireplace."
+→ `prompt`: "A top-down view of a cozy medieval tavern interior. LAYOUT: a long wooden bar along the north wall, round tables with stools, a stone fireplace in one corner, barrels and crates near a back door, a staircase leading up. DETAILS: visible floor planks, worn rugs, mugs and candles on the tables. LIGHTING: even warm light from lanterns and the fireplace."
 → `format` quer, `stil` fantasy

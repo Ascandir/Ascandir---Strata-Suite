@@ -14,7 +14,7 @@ const TOOL = {
   inputSchema: {
     type: 'object',
     properties: {
-      prompt: { type: 'string', description: 'Bildbeschreibung auf Englisch: Motiv, Stil, Licht, Farben, Blickwinkel, Details' },
+      prompt: { type: 'string', description: 'Lange, gegliederte Bildbeschreibung auf Englisch (200–300 Wörter) mit den Abschnitten aus dem Skill bild-prompts: Einleitungssatz, CHARACTER, CLOTHING/ARMOR, WEAPONS AND EQUIPMENT, POSE AND COMPOSITION, ENVIRONMENT, LIGHTING AND ATMOSPHERE. Keinen Stil-Abschnitt – den hängt die Suite an' },
       format: { type: 'string', enum: ['hoch', 'quer', 'quadrat'], description: 'Bildformat: hoch (Figur, Portrait), quer (Szene, Landschaft, Karte), quadrat (Token, Icon, Logo). Die Suite rendert dann automatisch in Tims Standardgröße (2K)' },
       width: { type: 'integer', description: 'NUR angeben, wenn Tim ausdrücklich eine Auflösung nennt (z. B. „1920x1080“). Sonst weglassen und format benutzen' },
       height: { type: 'integer', description: 'NUR angeben, wenn Tim ausdrücklich eine Auflösung nennt. Sonst weglassen und format benutzen' },

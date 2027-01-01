@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.1
+- **ChatGPT-Bildstil nach ChatGPTs eigener Vorlage:** Der Agent schreibt Bildbeschreibungen jetzt so, wie ChatGPT es intern macht – lang (200–300 Wörter) und gegliedert in Figur, Kleidung/Rüstung, Ausrüstung, Pose und Bildaufbau, Umgebung sowie Licht und Farbpalette, dazu eine Negativ-Liste passend zum Bild (z. B. „glattrasiert, Schwert, Schild fehlt“). Neues Beispiel: der Paladin mit Kriegshammer
+- Stil „Wie ChatGPT“ übernimmt ChatGPTs Stilbeschreibung (AAA-Fantasy-RPG-Charakterkunst, fotorealistische Darstellung, echte Metallreflexe, Leder- und Stoffstruktur, Stickerei, globale Beleuchtung) und die passende allgemeine Negativ-Liste (falsche Hände, abgeschnittene Füße, Plastik-Look, flaches Licht …)
+
 ## 1.16.0
 - **Bildmodell direkt im Chat wechseln:** unten im Chat neben der Modellauswahl gibt es jetzt „🎨 [Bildmodell] ▾“. Ein Klick zeigt alle installierten Bildmodelle (mit „unzensiert“ und Tempo) – auswählen, fertig. Das gewählte Modell gilt ab dem nächsten Bild als Standard; „Bildmodelle verwalten …“ springt in der Suite direkt zum Bildgenerator
 
