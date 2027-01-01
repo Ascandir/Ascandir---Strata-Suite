@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.0
+- **Bild-Animation ist jetzt Teil des Chats:** die Karte erscheint direkt unter dem Aufruf des Bild-Werkzeugs im Verlauf (scrollt mit) statt über dem Chat zu schweben. Ist das Bild in der Antwort, verschwindet die Karte
+- **Kleinere Vorschau:** Karte und Bilder im Chat sind kleiner – zum Vergrößern einfach anklicken
+- **„Denkt nach“ ohne Einzelheiten:** im Verlauf steht nur noch „Denkt nach“. Ein Klick darauf (oder oben rechts auf „🧠 Denkschritte“) öffnet eine Liste mit den genauen Denkschritten, nach Fragen sortiert und live, solange das Modell denkt
+
 ## 1.12.2
 - **Bilder in den Chat legen:** Qwen4-35B-A3B (alle Varianten, auch die unzensierten) und Qwen3.8-Flash-Next haben einen eingebauten Bildleser – der Chat wusste das bisher nicht und hat Bilder abgelehnt. Jetzt kannst du Bilder anhängen (Büroklammer/＋ oder reinziehen) und z. B. fragen „was ist auf dem Bild?“ oder „mach mir so einen Charakter“
 

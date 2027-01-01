@@ -1,32 +1,29 @@
 // Ascandir - Strata Suite: kleine Ergaenzung fuer die Chat-Oberflaeche (wird vom Chat-Vermittler eingebunden).
-// - Animation im Chat, waehrend ein Bild entsteht (wie bei ChatGPT/Gemini): Vorschau wird beim Malen schaerfer
-// - Hinweis, was Strata gerade macht (denkt nach, schreibt mit x Tokens/s, startet, macht Pause fuer ein Bild)
+// - Bild-Animation als Teil des Chats (direkt unter dem Aufruf des Bild-Werkzeugs): Vorschau wird beim Malen schaerfer
+// - "Denkt nach" ohne Einzelheiten; ein Klick darauf (oder auf "Denkschritte") zeigt, was das Modell genau gedacht hat
+// - Hinweis, was Strata gerade macht (liest ein, schreibt mit x Tokens/s, startet, Pause fuer ein Bild)
 // - Klick auf ein Bild im Chat = gross ansehen
 (function () {
   'use strict';
   if (window.__strataSuite) return; window.__strataSuite = true;
-  const host = document.createElement('div'); host.id = 'strata-suite-layer';
-  const root = host.attachShadow({ mode: 'open' });
-  root.innerHTML = `<style>
-    :host { all: initial; }
+
+  // Denk-Zusammenfassungen im Verlauf aus (Tim will nur "Denkt nach" sehen, Einzelheiten auf Klick)
+  try {
+    const k = 'settings.v3'; const s = JSON.parse(localStorage.getItem(k) || 'null');
+    if (s && s.general && s.general.showReasoningSummaries) { s.general.showReasoningSummaries = false; localStorage.setItem(k, JSON.stringify(s)); location.reload(); return; }
+  } catch { }
+
+  const CARD_CSS = `
     * { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
-    .pill { position: fixed; top: 10px; left: 50%; transform: translateX(-50%) translateY(-6px); opacity: 0; pointer-events: none; z-index: 2147483000;
-      display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-size: 12.5px; color: #e8eaf4;
-      background: rgba(22,25,36,.88); border: 1px solid rgba(124,140,255,.35); backdrop-filter: blur(8px); box-shadow: 0 6px 24px rgba(0,0,0,.35); transition: all .25s; }
-    .pill.on { opacity: 1; transform: translateX(-50%); }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: #7c8cff; animation: pulse 1s infinite; }
-    .pill.wait .dot { background: #f5c77a; }
-    @keyframes pulse { 50% { opacity: .3; transform: scale(.8); } }
-    .card { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%) translateY(16px) scale(.98); opacity: 0; pointer-events: none; z-index: 2147483000;
-      width: min(360px, 80vw); border-radius: 20px; padding: 3px; transition: all .35s cubic-bezier(.2,.8,.2,1);
-      background: conic-gradient(from var(--a, 0deg), #7c8cff, #c48cff, #ff9fd0, #7c8cff); animation: spin 3s linear infinite; box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-    .card.on { opacity: 1; transform: translateX(-50%); pointer-events: auto; }
+    .card { width: min(260px, 100%); border-radius: 20px; padding: 3px; margin: 10px 0 4px;
+      background: conic-gradient(from var(--a, 0deg), #7c8cff, #c48cff, #ff9fd0, #7c8cff); animation: spin 3s linear infinite, pop .35s cubic-bezier(.2,.8,.2,1); }
     .card.done { animation: none; background: linear-gradient(135deg, #3ecf8e, #7c8cff); }
     .card.err { animation: none; background: #7a2b2b; }
     @property --a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
     @keyframes spin { to { --a: 360deg; } }
+    @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
     .inner { border-radius: 17px; overflow: hidden; background: #12141c; }
-    .pic { position: relative; width: 100%; aspect-ratio: var(--ar, 2/3); max-height: 46vh; overflow: hidden; background: #1b1f2c; }
+    .pic { position: relative; width: 100%; aspect-ratio: var(--ar, 2/3); max-height: 36vh; overflow: hidden; background: #1b1f2c; }
     .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: filter .6s; }
     .shimmer { position: absolute; inset: 0; background: linear-gradient(110deg, transparent 20%, rgba(255,255,255,.10) 40%, transparent 60%); background-size: 250% 100%; animation: sh 1.6s linear infinite; }
     .card.done .shimmer, .card.err .shimmer { display: none; }
@@ -35,59 +32,115 @@
     .b1 { background: #7c8cff; left: -10%; top: 10%; } .b2 { background: #ff9fd0; right: -15%; bottom: 5%; animation-delay: -3s; }
     @keyframes float { 50% { transform: translate(18%, -12%) scale(1.15); } }
     .txt { padding: 10px 14px 12px; color: #e8eaf4; font-size: 13px; }
-    .t1 { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
-    .t2 { color: #9aa0b8; font-size: 12px; margin-top: 3px; }
+    .t1 { font-weight: 600; } .t2 { color: #9aa0b8; font-size: 12px; margin-top: 3px; }
     .bar { height: 4px; border-radius: 2px; background: #262a38; overflow: hidden; margin-top: 8px; }
-    .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7c8cff, #c48cff); transition: width .5s; }
-    .x { background: none; border: 0; color: #9aa0b8; cursor: pointer; font-size: 14px; padding: 0 2px; }
+    .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7c8cff, #c48cff); transition: width .5s; }`;
+  const CARD_HTML = `<div class="card"><div class="inner"><div class="pic"><div class="blob b1"></div><div class="blob b2"></div><img alt="" hidden><div class="shimmer"></div></div>
+    <div class="txt"><div class="t1">Bild wird gemalt …</div><div class="t2"></div><div class="bar"><i></i></div></div></div></div>`;
+
+  // feste Ebene: Strata-Hinweis, Denkschritte, Grossansicht
+  const host = document.createElement('div'); host.id = 'strata-suite-layer';
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = `<style>
+    * { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .pill { position: fixed; top: 10px; left: 50%; transform: translateX(-50%) translateY(-6px); opacity: 0; pointer-events: none; z-index: 2147483000;
+      display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-size: 12.5px; color: #e8eaf4;
+      background: rgba(22,25,36,.88); border: 1px solid rgba(124,140,255,.35); backdrop-filter: blur(8px); box-shadow: 0 6px 24px rgba(0,0,0,.35); transition: all .25s; }
+    .pill.on { opacity: 1; transform: translateX(-50%); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #7c8cff; animation: pulse 1s infinite; } .pill.wait .dot { background: #f5c77a; }
+    @keyframes pulse { 50% { opacity: .3; transform: scale(.8); } }
+    .float { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 2147483000; width: min(260px, 70vw); display: none; }
+    .float.on { display: block; }
+    .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 92vw); z-index: 2147483500; background: #12141c; color: #e8eaf4; border-left: 1px solid #2a2f42;
+      box-shadow: -20px 0 50px rgba(0,0,0,.4); transform: translateX(105%); transition: transform .28s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; }
+    .drawer.on { transform: none; }
+    .dh { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid #2a2f42; font-weight: 600; font-size: 14px; }
+    .dh button { background: none; border: 0; color: #9aa0b8; font-size: 16px; cursor: pointer; }
+    .db { overflow: auto; padding: 12px 16px 24px; font-size: 13px; line-height: 1.5; }
+    .q { color: #9aa0b8; font-size: 12px; margin: 14px 0 6px; } .q b { color: #c9cde0; }
+    .step { display: flex; gap: 10px; margin: 6px 0; } .num { flex: 0 0 22px; height: 22px; border-radius: 50%; background: #262b3d; color: #a9b1ff; font-size: 11px; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+    .stxt { white-space: pre-wrap; word-break: break-word; color: #d6d9e8; } .live .num { background: #4b55a8; color: #fff; animation: pulse 1s infinite; }
+    .empty { color: #8a90a6; padding: 20px 0; }
     .lb { position: fixed; inset: 0; z-index: 2147483600; background: rgba(0,0,0,.88); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 12px; cursor: zoom-out; }
-    .lb.on { display: flex; animation: fade .2s; }
-    @keyframes fade { from { opacity: 0; } }
+    .lb.on { display: flex; animation: fade .2s; } @keyframes fade { from { opacity: 0; } }
     .lb img { max-width: 95vw; max-height: 88vh; border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.6); cursor: default; }
     .lb a, .lb button { color: #e8eaf4; background: #262b3d; border: 1px solid #3a4058; border-radius: 8px; padding: 6px 12px; font-size: 13px; text-decoration: none; cursor: pointer; }
     .lbbar { display: flex; gap: 8px; }
+    .tbtn { position: fixed; top: 10px; right: 56px; z-index: 2147482000; font-size: 12px; color: #c9cde0; background: rgba(22,25,36,.75); border: 1px solid #2f3447; border-radius: 999px; padding: 4px 11px; cursor: pointer; opacity: .75; }
+    .tbtn:hover { opacity: 1; }
+    ${CARD_CSS}
   </style>
   <div class="pill" id="pill"><span class="dot"></span><span id="ptxt"></span></div>
-  <div class="card" id="card"><div class="inner">
-    <div class="pic" id="pic"><div class="blob b1"></div><div class="blob b2"></div><img id="pimg" alt="" hidden><div class="shimmer"></div></div>
-    <div class="txt"><div class="t1"><span id="t1">Bild wird gemalt …</span><button class="x" id="x" title="Ausblenden">✕</button></div><div class="t2" id="t2"></div><div class="bar"><i id="bar"></i></div></div>
-  </div></div>
+  <button class="tbtn" id="tbtn" title="Was hat das Modell gedacht?">🧠 Denkschritte</button>
+  <div class="float" id="float">${CARD_HTML}</div>
+  <div class="drawer" id="drawer"><div class="dh"><span>🧠 Denkschritte</span><button id="dx" title="Schließen">✕</button></div><div class="db" id="db"></div></div>
   <div class="lb" id="lb"><img id="lbimg" alt=""><div class="lbbar"><a id="lbdl" download>⬇ Speichern</a><button id="lbx">✕ Schließen</button></div></div>`;
   (document.body || document.documentElement).appendChild(host);
   const $ = (id) => root.getElementById(id);
+  const css = document.createElement('style');
+  css.textContent = `img[src*="/bilder/"]{cursor:zoom-in;border-radius:12px;max-width:min(100%,300px);max-height:420px;width:auto;height:auto;object-fit:contain}
+    .session-turn-thinking-heading{display:none!important}
+    [data-slot="session-turn-thinking"]{cursor:pointer}
+    [data-slot="session-turn-thinking"]::after{content:"  ▸ Schritte ansehen";font-size:12px;opacity:.55;margin-left:6px}
+    [data-slot="session-turn-thinking"]:hover::after{opacity:1}
+    .ss-think-btn{display:inline-flex;align-items:center;gap:4px;margin-top:6px;font-size:12px;opacity:.6;cursor:pointer;background:none;border:0;color:inherit;padding:2px 0}
+    .ss-think-btn:hover{opacity:1}`;
+  document.head.appendChild(css);
+
+  // ---------------------------------------------------------------- Bild-Karte (im Chat unter dem Werkzeug-Aufruf)
   const PH = { prepare: 'Bereitet vor', pausing: 'Strata macht Platz', loading: 'Lädt das Bildmodell', sampling: 'Malt dein Bild', upscaling: 'Verfeinert auf 2K', decoding: 'Letzter Schliff', done: 'Fertig', error: 'Das hat nicht geklappt' };
   const mmss = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
-  let img = null, hidden = false, hideTimer = null, tick = null;
-
-  function renderImg() {
-    const c = $('card');
-    if (!img || img.state === 'idle' || hidden) { c.className = 'card'; return; }
+  let img = null, tick = null, inline = null, doneAt = 0;
+  function makeInline() {
+    const h = document.createElement('div'); h.className = 'ss-inline'; h.style.cssText = 'display:block';
+    const sr = h.attachShadow({ mode: 'open' }); sr.innerHTML = `<style>${CARD_CSS}</style>${CARD_HTML}`;
+    return h;
+  }
+  function toolWrapper() {
+    const all = document.querySelectorAll('[data-component="tool-part-wrapper"]');
+    for (let i = all.length - 1; i >= 0; i--) if (/bild_erzeugen/.test(all[i].textContent || '')) return all[i];
+    return null;
+  }
+  function paint(card) {
+    const c = card.querySelector('.card'); if (!c || !img) return;
     const running = !/done|error/.test(img.state);
-    c.className = 'card on' + (img.state === 'done' ? ' done' : img.state === 'error' ? ' err' : '');
-    if (img.width && img.height) $('pic').style.setProperty('--ar', img.width + '/' + img.height);
+    c.className = 'card' + (img.state === 'done' ? ' done' : img.state === 'error' ? ' err' : '');
+    if (img.width && img.height) card.querySelector('.pic').style.setProperty('--ar', img.width + '/' + img.height);
     let pct = 0;
     if (img.steps) pct = img.hires ? (img.pass === 2 ? 50 + 50 * img.step / img.steps : 50 * img.step / img.steps) : 100 * img.step / img.steps;
     if (img.state === 'done') pct = 100;
-    $('bar').style.width = Math.round(pct) + '%'; $('bar').parentNode.style.display = running ? '' : 'none';
-    $('t1').textContent = (PH[img.state] || img.state) + (running ? ' …' : '');
+    card.querySelector('.bar i').style.width = Math.round(pct) + '%'; card.querySelector('.bar').style.display = running ? '' : 'none';
+    card.querySelector('.t1').textContent = (PH[img.state] || img.state) + (running ? ' …' : '');
     const el = img.started ? mmss((running ? Date.now() : img.started + (img.seconds || 0) * 1000) - img.started) : '';
-    $('t2').textContent = img.state === 'error' ? (img.error || '') : [img.model, img.width ? img.width + '×' + img.height : '', img.steps && running ? `Schritt ${img.step}/${img.steps}` : '', el, img.queued ? img.queued + ' weitere warten' : ''].filter(Boolean).join(' · ');
+    card.querySelector('.t2').textContent = img.state === 'error' ? (img.error || '') : [img.model, img.width ? img.width + '×' + img.height : '', img.steps && running ? `Schritt ${img.step}/${img.steps}` : '', el, img.queued ? img.queued + ' weitere warten' : ''].filter(Boolean).join(' · ');
     const src = img.state === 'done' && img.images && img.images[0] ? img.images[0].url : img.preview;
-    const pi = $('pimg');
+    const pi = card.querySelector('.pic img');
     if (src) { if (pi.getAttribute('src') !== src) pi.src = src; pi.hidden = false; }
     pi.style.filter = img.state === 'done' ? 'none' : `blur(${Math.round(14 - 12 * pct / 100)}px) saturate(1.1)`;
     pi.style.cursor = img.state === 'done' ? 'zoom-in' : 'default';
     pi.onclick = () => { if (img.state === 'done') openLb(src); };
   }
-  function onImg(s) {
-    img = s; hidden = false; clearTimeout(hideTimer); clearInterval(tick);
-    if (!/done|error/.test(s.state)) tick = setInterval(renderImg, 1000);
-    if (s.state === 'done') hideTimer = setTimeout(() => { hidden = true; renderImg(); }, 6000);   // das Bild steht dann in der Antwort
-    if (s.state === 'error') hideTimer = setTimeout(() => { hidden = true; renderImg(); }, 15000);
-    renderImg();
+  function place() {
+    if (!img || img.state === 'idle') { removeCard(); return; }
+    const finished = /done|error/.test(img.state);
+    // fertig und das Bild steht schon in der Antwort (oder lange her): Karte weg
+    if (finished && (Date.now() - doneAt > (img.state === 'error' ? 20000 : 90000) || (img.images && img.images[0] && [...document.querySelectorAll('img[src*="/bilder/"]')].some((x) => !x.closest('.ss-inline') && x.getAttribute('src').endsWith(img.images[0].url))))) { removeCard(); return; }
+    const w = toolWrapper();
+    if (w) {
+      $('float').className = 'float';
+      if (!inline || !inline.isConnected || inline.parentNode !== w) { if (inline) inline.remove(); inline = makeInline(); w.appendChild(inline); }
+      paint(inline.shadowRoot);
+    } else if (!finished) { if (inline) { inline.remove(); inline = null; } $('float').className = 'float on'; paint(root.getElementById('float')); }
   }
-  $('x').onclick = () => { hidden = true; renderImg(); };
+  function removeCard() { if (inline) { inline.remove(); inline = null; } $('float').className = 'float'; }
+  function onImg(s) {
+    const was = img && img.state; img = s; clearInterval(tick);
+    if (/done|error/.test(s.state) && !/done|error/.test(was || '')) doneAt = Date.now();
+    tick = setInterval(place, 1000); place();
+  }
+  new MutationObserver(() => { if (img && (!inline || !inline.isConnected)) requestAnimationFrame(place); }).observe(document.documentElement, { childList: true, subtree: true });
 
+  // ---------------------------------------------------------------- Strata-Hinweis
   function onStrata(s) {
     const p = $('pill'); let t = '', wait = false;
     if (s.pausedForImage) { t = 'Strata macht Pause, solange das Bild entsteht'; wait = true; }
@@ -101,20 +154,42 @@
     if (t) $('ptxt').textContent = t;
   }
 
+  // ---------------------------------------------------------------- Denkschritte
+  const sessionId = () => (location.pathname.match(/\/session\/(ses_[A-Za-z0-9]+)/) || [])[1];
+  let drawerTimer = null;
+  const escH = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  async function loadSteps() {
+    const id = sessionId(); if (!id) { $('db').innerHTML = '<div class="empty">Kein Chat geöffnet.</div>'; return; }
+    let msgs = []; try { msgs = await (await fetch(`/session/${id}/message`)).json(); } catch { }
+    const turns = []; let cur = null;
+    for (const m of Array.isArray(msgs) ? msgs : []) {
+      if (m.info && m.info.role === 'user') { cur = { q: (m.parts || []).filter((p) => p.type === 'text').map((p) => p.text).join(' ').slice(0, 140), steps: [] }; turns.push(cur); continue; }
+      if (!cur) { cur = { q: '', steps: [] }; turns.push(cur); }
+      for (const p of m.parts || []) {
+        if (p.type === 'reasoning' && p.text && p.text.trim()) cur.steps.push({ t: p.text.trim(), live: !(p.time && p.time.end) });
+        else if (p.type === 'tool' && p.tool) cur.steps.push({ t: '🔧 Werkzeug: ' + p.tool.replace(/^bilder_/, '') + (p.state && p.state.title ? ' – ' + p.state.title : ''), tool: true, live: p.state && p.state.status === 'running' });
+      }
+    }
+    const withSteps = turns.filter((t) => t.steps.some((s) => !s.tool));
+    $('db').innerHTML = withSteps.length ? withSteps.reverse().map((t) => `<div class="q">Zu: <b>${escH(t.q || '…')}</b></div>` + t.steps.map((s, i) => `<div class="step ${s.live ? 'live' : ''}"><span class="num">${i + 1}</span><span class="stxt">${escH(s.t)}</span></div>`).join('')).join('')
+      : '<div class="empty">In diesem Chat gibt es noch keine Denkschritte. Manche Modelle denken nicht laut – dann bleibt das hier leer.</div>';
+  }
+  function openDrawer() { $('drawer').className = 'drawer on'; loadSteps(); clearInterval(drawerTimer); drawerTimer = setInterval(loadSteps, 1500); }
+  function closeDrawer() { $('drawer').className = 'drawer'; clearInterval(drawerTimer); }
+  $('dx').onclick = closeDrawer; $('tbtn').onclick = openDrawer;
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t && t.closest && (t.closest('[data-slot="session-turn-thinking"]') || t.closest('.ss-think-btn'))) { e.preventDefault(); e.stopPropagation(); openDrawer(); return; }
+    if (t && t.tagName === 'IMG' && /\/bilder\//.test(t.getAttribute('src') || '')) { e.preventDefault(); e.stopPropagation(); openLb(t.getAttribute('src')); }
+  }, true);
+
+  // ---------------------------------------------------------------- Grossansicht
   function openLb(src) { $('lbimg').src = src; $('lbdl').href = src; $('lbdl').setAttribute('download', src.split('/').pop()); $('lb').className = 'lb on'; }
   $('lb').onclick = (e) => { if (e.target === $('lb')) $('lb').className = 'lb'; };
   $('lbx').onclick = () => { $('lb').className = 'lb'; };
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('lb').className = 'lb'; }, true);
-  // Klick auf ein erzeugtes Bild im Chat
-  document.addEventListener('click', (e) => {
-    const t = e.target;
-    if (t && t.tagName === 'IMG' && /\/bilder\//.test(t.getAttribute('src') || '')) { e.preventDefault(); e.stopPropagation(); openLb(t.getAttribute('src')); }
-  }, true);
-  const style = document.createElement('style');
-  style.textContent = 'img[src*="/bilder/"]{cursor:zoom-in;border-radius:12px;max-width:min(100%,520px);height:auto}';
-  document.head.appendChild(style);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('lb').className = 'lb'; closeDrawer(); } }, true);
 
-  // Live-Daten der Suite (ueber den Chat-Vermittler, gleiche Adresse)
+  // ---------------------------------------------------------------- Live-Daten der Suite (ueber den Chat-Vermittler)
   function connect() {
     const es = new EventSource('/__suite/live');
     es.onmessage = (ev) => {
