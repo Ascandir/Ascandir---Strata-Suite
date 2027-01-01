@@ -216,7 +216,13 @@ function dialog(html, buttons) {
     const d = $('#dlg');
     d.onclose = () => resolve(d.returnValue);
     d.returnValue = ''; d.showModal();
-    const first = d.querySelector('input,textarea'); if (first) first.focus();
+    const first = d.querySelector('input,textarea'); if (first) { first.focus(); if (first.select) first.select(); }
+    // Enter im Eingabefeld = Hauptknopf (vorher hat Enter den ersten Knopf "Abbrechen" ausgeloest)
+    d.querySelectorAll('input').forEach((inp) => inp.onkeydown = (e) => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault(); const main = [...$('#dlgActions').querySelectorAll('button')].find((x) => /primary|danger/.test(x.className) && x.value) || [...$('#dlgActions').querySelectorAll('button')].pop();
+      if (main) { d.returnValue = main.value; d.close(main.value); }
+    });
   });
 }
 

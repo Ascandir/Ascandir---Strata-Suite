@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.15.1
+- **Fix: Chats umbenennen ging nicht:** im Namensfeld hat die Enter-Taste den ersten Knopf („Abbrechen“) ausgelöst statt „Speichern“. Jetzt speichert Enter – das gilt für alle Eingabefenster der Suite (neues Projekt, neue Gruppe usw.)
+- Umbenennen gilt jetzt auch im Chat selbst (Reiter oben), und ein Umbenennen dort übernimmt die Chat-Liste links
+
 ## 1.15.0
 - **Originaltreue beim Anpassen deutlich höher:**
   - **Nur einen Bereich ändern:** der Agent (der das Bild sehen kann) markiert die Stelle, um die es geht – nur dort wird neu gemalt, alles außerhalb bleibt wie im Original (weich auslaufende Maske, keine harten Kanten)

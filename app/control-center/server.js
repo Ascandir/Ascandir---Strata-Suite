@@ -1485,7 +1485,7 @@ async function listChats() {
     const dir = path.join(P.chats, name); const meta = chatMeta(name);
     let st = null; try { st = fs.statSync(dir); } catch { }
     let title = meta.title || '';
-    if (!meta.fixedTitle) {                                        // OpenCode gibt Sitzungen nach der ersten Nachricht selbst einen Titel
+    {                                                              // Titel kommt aus dem Chat (OpenCode vergibt ihn selbst, Umbenennen im Reiter zaehlt auch)
       const sx = await firstSession(dir).catch(() => null);
       if (sx && sx.title && !/^Chat \d|^New session|^Neuer Chat/i.test(sx.title)) { title = sx.title; if (title !== meta.title) writeJson(path.join(dir, '.chat.json'), Object.assign(meta, { title })); }
       if (sx && sx.time && sx.time.updated) st = { mtimeMs: sx.time.updated };
@@ -1925,7 +1925,15 @@ const routes = {
   'GET /api/projects': async () => listProjects(),
   'GET /api/chats': async () => ({ chats: await listChats(), groups: settings.chatGroups || [], collapsed: settings.chatGroupsCollapsed || {} }),
   'POST /api/chats/new': async () => ({ name: newChat() }),
-  'POST /api/chats/rename': async (b) => { const n = safeName(b.name); const f = path.join(P.chats, n, '.chat.json'); writeJson(f, Object.assign(chatMeta(n), { title: String(b.title || '').trim().slice(0, 80), fixedTitle: true })); return { ok: true }; },
+  'POST /api/chats/rename': async (b) => {
+    const n = safeName(b.name); const f = path.join(P.chats, n, '.chat.json'); const title = String(b.title || '').trim().slice(0, 80);
+    if (!title) throw new Error('Bitte einen Namen eingeben');
+    writeJson(f, Object.assign(chatMeta(n), { title, fixedTitle: true }));
+    // auch im Chat selbst (Reiter oben) umbenennen
+    const sx = await firstSession(path.join(P.chats, n)).catch(() => null);
+    if (sx) await ocRequest('PATCH', `/session/${encodeURIComponent(sx.id)}?directory=${encodeURIComponent(path.join(P.chats, n))}`, { title }).catch(() => { });
+    return { ok: true };
+  },
   'POST /api/chats/delete': async (b) => deleteChat(b.name),
   'POST /api/chats/meta': async (b) => {
     const n = safeName(b.name); const f = path.join(P.chats, n, '.chat.json'); if (!exists(path.dirname(f))) throw new Error('Chat nicht gefunden');
