@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.4
+- **Herunterfahren fragt jetzt auch am eigenen PC nach:** nur die Suite oder der ganze PC (bisher nur im Server-Modus)
+- **Fix: Strata ging am PC im Leerlauf aus, obwohl SillyTavern oder Foundry es noch nutzten.** Kurze Anfragen, die direkt an Strata gehen, zählen jetzt als Arbeit
+- **Fix:** Die Einstellung „Strata im Leerlauf“ war am PC unsichtbar
+- **Fix: „Nur die Dienste“ bei laufenden Bildern:** wartende Bilder und Videos werden mit abgebrochen und starten Strata danach nicht wieder
+
 ## 1.21.3
 - **Strata geht jetzt auch am Desktop im Leerlauf aus** (bisher nur im Server-Modus): nach **5 Minuten** ohne Arbeit wird Strata beendet und der Grafikspeicher ist frei für Spiele. Die nächste Nachricht im Chat startet es von selbst wieder. Bilder und Videos zählen als Arbeit. Einstellbar unter Einstellungen → „Strata im Leerlauf“ (nie / 5 / 10 / 20 / 30 / 60 Minuten)
 

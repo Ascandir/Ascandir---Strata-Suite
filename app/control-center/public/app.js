@@ -782,8 +782,12 @@ $('#btnShutdown').onclick = async () => {
     try { await api('/api/shutdown', { mode: m }); } catch (e) { servicesOn(); toast(e.message, true); }
     return;
   }
-  const v = await dialog('<h2>Alles herunterfahren?</h2><p class="muted">Beendet die Agenten, Strata (gibt Grafikkarte und RAM frei) und diese Oberfläche. Laufende Aufgaben werden abgebrochen.</p>',
-    [['Abbrechen', ''], ['⏻ Herunterfahren', 'ok', 'danger']]);
+  const v = await dialog(`<h2>Was soll ausgehen?</h2>
+    <p><b>Nur die Suite:</b> Beendet die Agenten, Strata (gibt Grafikkarte und RAM frei) und diese Oberfläche. Der PC bleibt an.</p>
+    <p><b>Ganzer PC:</b> Beendet erst alles sauber und schaltet dann den PC aus. Speichere vorher offene Arbeit in anderen Programmen.</p>
+    <p class="muted">Laufende Aufgaben werden in beiden Fällen abgebrochen.</p>`,
+    [['Abbrechen', ''], ['Nur die Suite', 'ok'], ['⏻ Ganzer PC', 'machine', 'danger']]);
+  if (v === 'machine') { onShutdownStep('Beende Agenten …', v); try { await api('/api/shutdown', { mode: v }); } catch (e) { servicesOn(); toast(e.message, true); } return; }
   if (v !== 'ok') return;
   shuttingDown = true;
   $('#shutdownScreen').hidden = false; $('#sdStep').textContent = 'Beende Agenten …';
@@ -795,9 +799,9 @@ function onShutdownStep(step, mode) {
     shuttingDown = mode === 'machine' && step !== 'error'; $('#shutdownScreen').hidden = false;
     const off = (mode === 'services' && step === 'done') || step === 'error';
     $('#btnServicesOn').hidden = !off;
-    $('#sdTitle').textContent = step === 'error' ? 'Ausschalten hat nicht geklappt' : step !== 'done' ? 'Fahre herunter …' : mode === 'machine' ? 'Der Server schaltet sich aus ✓' : 'Die Dienste sind aus ✓';
-    $('#sdStep').textContent = step === 'error' ? 'Die Dienste sind aus, aber der Rechner läuft noch. Führ auf dem Server das Installationsskript nochmal aus, dann stimmt die Berechtigung wieder.'
-      : step !== 'done' ? step : mode === 'machine' ? 'In etwa einer Minute ist er aus. Du kannst dieses Fenster schließen.' : 'Der Server läuft weiter. SillyTavern und Foundry bekommen solange keine Antwort.';
+    $('#sdTitle').textContent = step === 'error' ? 'Ausschalten hat nicht geklappt' : step !== 'done' ? 'Fahre herunter …' : mode === 'machine' ? (isServer() ? 'Der Server' : 'Der PC') + ' schaltet sich aus ✓' : 'Die Dienste sind aus ✓';
+    $('#sdStep').textContent = step === 'error' ? 'Die Dienste sind aus, aber der Rechner läuft noch. ' + (isServer() ? 'Führ auf dem Server das Installationsskript nochmal aus, dann stimmt die Berechtigung wieder.' : 'Schalte ihn bitte über das Startmenü aus.')
+      : step !== 'done' ? step : mode === 'machine' ? isServer() ? 'In etwa einer Minute ist er aus. Du kannst dieses Fenster schließen.' : 'Fragt noch ein Programm nach dem Speichern, antworte dort kurz.' : 'Der Server läuft weiter. SillyTavern und Foundry bekommen solange keine Antwort.';
     return;
   }
   if (!shuttingDown) { shuttingDown = true; $('#shutdownScreen').hidden = false; }

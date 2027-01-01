@@ -299,5 +299,5 @@ dialog label small.muted { display: block; font-weight: 400; margin: 2px 0; }
 
 /* Server-Modus: eigener KI-Rechner ohne Desktop */
 body:not([data-server]) .only-server, body[data-server] .no-server { display: none !important; }
-#idleSel { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #1a1e2b; color: inherit; font: inherit; }
+#idleSel, #idleSelDesk { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #1a1e2b; color: inherit; font: inherit; }
 #btnServicesOn { margin-top: 18px; } #wakeCmd { overflow-wrap: anywhere; }

@@ -1361,6 +1361,7 @@ let imgQueue = Promise.resolve();
 let imgWaiting = 0, strataResumeNeeded = false, strataResuming = null;
 // Strata fuer Bilder/Videos pausieren - auch wenn es gerade erst startet (sonst liegen beide Modelle im Grafikspeicher)
 async function pauseStrataFor(m) {
+  if (servicesOff) throw new Error('Die Dienste sind ausgeschaltet.');
   if (strataResuming) { try { await strataResuming; } catch { } }
   for (let i = 0; i < 600 && (runningJob('Strata starten') || runningJob('Modell: ') || runningJob('Strata beenden')); i++) await new Promise((r) => setTimeout(r, 500));
   await refreshStrataState().catch(() => { });
@@ -1374,6 +1375,7 @@ async function pauseStrataFor(m) {
 // erst wenn KEIN Bild/Video mehr wartet, Strata wieder hochfahren (4 Bilder hintereinander = 1x Pause statt 4x)
 function resumeStrataWhenIdle() {
   setTimeout(() => {
+    if (servicesOff) { strataResumeNeeded = false; strataPausedForImage = false; return; }      // "Nur die Dienste" beendet: nicht wieder hochfahren
     if (imgWaiting > 0 || !strataResumeNeeded || strataResuming) return;
     strataResumeNeeded = false; log('Bilder fertig - Strata startet wieder');
     strataResuming = ensureStrataModel(settings.family, settings.model).catch((e) => log('Strata nach Bild: ' + e.message))
@@ -1407,6 +1409,7 @@ function generateVideo(b) {
   return job;
 }
 async function generateVideoNow(b) {
+  if (servicesOff) throw new Error('Die Dienste sind ausgeschaltet.');
   const m = imgModel('fastwan');
   if (!sdExe() || !m || !modelReady(m)) throw new Error('Für Videos braucht es das Modell „Wan 2.2 Fast (Video)“ – Tim kann es unter Modelle → Bildgenerator installieren (~17 GB).');
   await ensureFfmpeg((t) => log('Video: ' + t));
@@ -1580,6 +1583,7 @@ async function resolveRefs(list) {
 let imgState = { state: 'idle' }, strataPausedForImage = false;
 function imgStatus(patch) { imgState = Object.assign({}, imgState, patch); broadcast({ type: 'image', s: imgState }); }
 async function generateImageNow(b) {
+  if (servicesOff) throw new Error('Die Dienste sind ausgeschaltet.');
   let m = b.model ? (imgModel(b.model) || allImgModels().find((x) => x.label.toLowerCase().includes(String(b.model).toLowerCase()))) : activeImgModel();
   if (m && m.video) throw new Error('Für Videos das Werkzeug video_erzeugen nehmen.');
   if (!m) throw new Error(`Unbekanntes Bildmodell "${b.model}". Installiert: ${allImgModels().filter(modelReady).map((x) => x.id + ' (' + x.label + ')').join(', ') || 'keins'}`);
@@ -1946,6 +1950,7 @@ async function ensureStrataModel(family, model, fromChat) {
   // laufen noch Bilder/Videos, erst danach starten (sonst liegen beide Modelle im Grafikspeicher)
   if (fromChat) while (imgWaiting > 0) await new Promise((r) => setTimeout(r, 1000));
   for (let i = 0; i < 3; i++) {
+    if (servicesOff) throw new Error('Die Dienste sind ausgeschaltet.');
     if (switching) { try { await switching; } catch { } continue; }
     // wird Strata gerade gestartet oder beendet (Knopf, Leerlauf), erst das Ende abwarten
     while (runningJob('Strata starten') || runningJob('Strata beenden') || runningJob('Modell: ')) await new Promise((r) => setTimeout(r, 300));
@@ -2188,6 +2193,14 @@ setInterval(() => runModelWatch().catch((e) => log('Modell-Waechter: ' + e.messa
 
 // ------------------------------------------------------------------ Live-Kanal
 const clients = new Set();
+// Rechner ausschalten. Am Desktop zuerst ueber die Arbeitsflaeche, damit offene Programme noch nach dem Speichern fragen koennen
+async function powerOff() {
+  const o = { timeout: 20000, noTrack: true };
+  if (settings.serverMode) return run(process.env.CC_SUDO || 'sudo', ['-n', '/usr/bin/systemctl', 'poweroff'], o);
+  if (IS_WIN) return run('shutdown.exe', ['/s', '/t', '3'], o);
+  const kde = await run('busctl', ['--user', 'call', 'org.kde.Shutdown', '/Shutdown', 'org.kde.Shutdown', 'logoutAndShutdown'], o);
+  return kde.code === 0 ? kde : run('systemctl', ['poweroff'], o);
+}
 function broadcast(obj) { const s = 'data: ' + JSON.stringify(obj) + '\n\n'; for (const c of clients) { try { c.write(s); } catch { } } }
 async function refreshStrataState() {
   const r = await strataFetch('/status'); const st = r && r.json;
@@ -2492,9 +2505,9 @@ const routes = {
     saveSettings();
     return strataState.up ? jobStart('Strata starten (Grafikspeicher)', async (say) => { await strataStop(say); await strataStart(say); }) : { ok: true };
   },
-  // Server-Modus: mode "machine" = ganzer Rechner aus, "services" = nur Agenten und Strata; ohne Angabe beendet sich die Suite
+  // mode "machine" = ganzer Rechner aus; "services" (nur Server-Modus) = nur Agenten und Strata; ohne Angabe beendet sich die Suite
   'POST /api/shutdown': async (b) => {
-    const mode = settings.serverMode && ['machine', 'services'].includes(b.mode) ? b.mode : 'suite';
+    const mode = b.mode === 'machine' || (settings.serverMode && b.mode === 'services') ? b.mode : 'suite';
     log('Herunterfahren angefordert (' + mode + ')');
     if (mode !== 'suite') servicesOff = true;
     setTimeout(async () => {
@@ -2505,7 +2518,7 @@ const routes = {
       if (TOOLS.has.strata) await strata(['launch', '--stop'], { timeout: 90000, noTrack: true });
       if (mode === 'services') return broadcast({ type: 'shutdown', mode, step: 'done' });
       if (mode === 'machine') {
-        const r = await run(process.env.CC_SUDO || 'sudo', ['-n', '/usr/bin/systemctl', 'poweroff'], { timeout: 20000, noTrack: true });
+        const r = await powerOff();
         if (r.code !== 0) { log('Ausschalten: ' + r.out.trim()); return broadcast({ type: 'shutdown', mode, step: 'error' }); }
         return broadcast({ type: 'shutdown', mode, step: 'done' });
       }
@@ -2678,6 +2691,12 @@ if (settings.serverMode) {
 // Leerlauf (Server-Modus und Desktop): hatte Strata idleStopMin Minuten nichts zu tun, wird es beendet (die naechste Nachricht startet es wieder)
 if (!settings.serverMode && !settings.idleDesktopSet) { settings.idleStopMin = 5; settings.idleDesktopSet = true; saveSettings(); }
 {
+  // Am Desktop sprechen SillyTavern/Foundry Strata direkt an (ohne die Suite) - deshalb oefter nachsehen, ob es gerade arbeitet
+  if (!settings.serverMode) setInterval(async () => {
+    if (settings.access !== 'lan' || !Number(settings.idleStopMin) || SRV.idleMs() < 3000) return;
+    const st = await strataFetch('/status');
+    if (st && st.status === 200 && st.json && (st.json.busy || st.json.queued)) SRV.touch();
+  }, 2000);
   setInterval(async () => {
     const min = Number(settings.idleStopMin) || 0;
     if (imgWaiting > 0 || strataPausedForImage || strataResuming) return SRV.touch();          // Bilder/Videos zaehlen als Arbeit
