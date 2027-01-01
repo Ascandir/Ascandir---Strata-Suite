@@ -1007,8 +1007,9 @@ const QWEN_Q = {
 for (const f of Object.values(QWEN_Q)) f.push(hf('unsloth/Qwen-Image-2.1-Turbo-GGUF', f[1]));
 // Bildstile: werden an die Beschreibung angehaengt (das Turbo-Modell laeuft mit CFG 1, Negativ-Prompts wirken dort nicht)
 const IMG_STYLES = {
-  chatgpt: { label: 'Wie ChatGPT (Standard)', text: 'polished high-quality digital illustration, rich vivid yet natural colors, soft cinematic lighting, clean balanced composition, crisp fine details, sharp focus, professional finish' },
-  foto: { label: 'Foto', text: 'photorealistic photograph, natural lighting, 35mm lens, shallow depth of field, realistic textures, high detail' },
+  chatgpt: { label: 'Wie ChatGPT (Standard)', text: 'highly detailed semi-realistic digital painting, cinematic fantasy concept art, dramatic warm lighting from practical light sources with deep soft shadows and rim light, realistic skin texture with subtle pores and freckles, intricate detailed fabrics, metal and jewelry, rich deep color palette, atmospheric depth with softly blurred background, dynamic camera angle, sharp focus on the face, masterpiece quality',
+    neg: 'anime, cartoon, cel shading, flat colors, simple background, lineart, chibi, 3d render, plastic skin, airbrushed skin, overexposed, washed out colors' },
+  foto: { label: 'Foto', text: 'photorealistic photograph, natural lighting, 35mm lens, shallow depth of field, realistic textures, high detail', neg: 'painting, illustration, anime, cartoon, 3d render, plastic skin' },
   fantasy: { label: 'Fantasy-Gemälde', text: 'epic fantasy painting, detailed digital art, dramatic lighting, painterly brushwork, rich atmosphere' },
   anime: { label: 'Anime', text: 'anime illustration, clean line art, cel shading, vibrant colors, expressive characters' },
   comic: { label: 'Comic', text: 'comic book illustration, bold ink outlines, flat colors, halftone shading, dynamic composition' },
@@ -1268,7 +1269,7 @@ async function generateImageNow(b) {
   const out = path.join(dir, n > 1 ? base + '-%d.png' : base + '.png');
   const previewFile = path.join(P.temp, 'bild-vorschau.png'); try { fs.rmSync(previewFile, { force: true }); } catch { }
   const fp = {}; for (const [k, f] of Object.entries(m.files)) fp[k] = imgPath(f);
-  const neg = m.negative ? (String(b.negative || '').trim().slice(0, 1000) || NEG_DEFAULT) : '';
+  const neg = m.negative ? [String(b.negative || '').trim().slice(0, 800), NEG_DEFAULT, IMG_STYLES[style].neg].filter(Boolean).join(', ') : '';
   const args = m.args(fp).concat(['-p', fullPrompt], neg ? ['-n', neg] : [], [
     '-W', String(w), '-H', String(h), '-s', String(seed), '-o', out,
     '--preview', 'proj', '--preview-path', previewFile, '--preview-interval', '2'],
