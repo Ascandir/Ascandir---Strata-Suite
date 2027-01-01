@@ -58,7 +58,7 @@ $('#btnWarnStart').onclick = () => $('#btnStrata').click();
 const mmss = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 function renderActivity() {
   const s = state.strata || {}, st = state.info && state.info.settings;
-  $('#activity').hidden = !state.current;
+  $('#activity').hidden = true;                                        // ersetzt durch die Animation direkt im Chat (chat-inject.js)
   const name = st && st.model ? ((state.info.chatLabel) || (st.family + ' ' + st.model)) : 'Kein Modell';
   let cls = 'off', txt;
   if (s.pausedForImage) { cls = 'wait'; txt = `🧠 ${name} – macht Pause, solange das Bild entsteht (startet danach von selbst wieder)`; }
@@ -246,14 +246,84 @@ $('#projectFilter').oninput = renderProjects;
 
 // ------------------------------------------------------------------ Einfache Chats
 async function loadChats() {
-  try { state.chats = await api('/api/chats'); } catch (e) { $('#chatList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  try { const r = await api('/api/chats'); state.chats = r.chats; state.chatGroups = r.groups; state.chatCollapsed = r.collapsed || {}; } catch (e) { $('#chatList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   renderChats();
 }
+function chatRow(c) {
+  return `<div class="proj chat ${state.kind === 'chat' && state.current === c.name ? 'on' : ''}" data-name="${esc(c.name)}"><b>${c.pinned ? '📌 ' : ''}${esc(c.title)}</b><div class="meta"><small class="muted">${c.modified ? new Date(c.modified).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : ''}</small></div></div>`;
+}
 function renderChats() {
-  const list = state.chats || [];
-  $('#chatList').innerHTML = list.slice(0, 40).map((c) => `<div class="proj chat ${state.kind === 'chat' && state.current === c.name ? 'on' : ''}" data-name="${esc(c.name)}"><b>${esc(c.title)}</b><div class="meta"><small class="muted">${c.modified ? new Date(c.modified).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : ''}</small></div></div>`).join('')
-    || '<div class="empty">Noch keine Chats.</div>';
-  $$('#chatList .proj').forEach((el) => el.onclick = () => openProject(el.dataset.name, { kind: 'chat' }));
+  const list = state.chats || [], groups = state.chatGroups || [], col = state.chatCollapsed || {};
+  const pinned = list.filter((c) => c.pinned);
+  let html = pinned.length ? `<div class="chat-sec">Angepinnt</div>${pinned.map(chatRow).join('')}` : '';
+  for (const g of groups) {
+    const inG = list.filter((c) => !c.pinned && c.group === g);
+    html += `<div class="chat-group" data-group="${esc(g)}"><span>${col[g] ? '▸' : '▾'} 📁 ${esc(g)}</span><small class="muted">${inG.length}</small></div>`;
+    if (!col[g]) html += inG.map(chatRow).join('') || '<div class="empty small">leer – Chat per Rechtsklick hierher verschieben</div>';
+  }
+  const rest = list.filter((c) => !c.pinned && (!c.group || !groups.includes(c.group)));
+  if ((pinned.length || groups.length) && rest.length) html += '<div class="chat-sec">Chats</div>';
+  html += rest.slice(0, 60).map(chatRow).join('');
+  $('#chatList').innerHTML = html || '<div class="empty">Noch keine Chats.</div>';
+  $$('#chatList .proj').forEach((el) => {
+    el.onclick = () => openProject(el.dataset.name, { kind: 'chat' });
+    el.oncontextmenu = (e) => { e.preventDefault(); chatMenu(e, el.dataset.name); };
+  });
+  $$('#chatList .chat-group').forEach((el) => {
+    el.onclick = () => { const g = el.dataset.group; state.chatCollapsed = Object.assign({}, col, { [g]: !col[g] }); renderChats(); api('/api/chats/groups', { collapsed: state.chatCollapsed }).catch(() => { }); };
+    el.oncontextmenu = (e) => { e.preventDefault(); groupMenu(e, el.dataset.group); };
+  });
+}
+// kleines Rechtsklick-Menue
+function ctxMenu(e, items) {
+  closeCtx();
+  const m = document.createElement('div'); m.className = 'ctx'; m.id = 'ctxMenu';
+  m.innerHTML = items.map((it, i) => it === '-' ? '<hr>' : it.sub ? `<div class="ctx-item has-sub">${it.label} ▸<div class="ctx-sub">${it.sub.map((s2, k) => s2 === '-' ? '<hr>' : `<div class="ctx-item" data-i="${i}" data-k="${k}">${s2.label}</div>`).join('')}</div></div>`
+    : `<div class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}">${it.label}</div>`).join('');
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + 'px'; m.style.top = Math.min(e.clientY, innerHeight - r.height - 8) + 'px';
+  m.onclick = (ev) => {
+    const el = ev.target.closest('.ctx-item[data-i]'); if (!el) return;
+    const it = items[el.dataset.i]; const fn = el.dataset.k != null ? it.sub[el.dataset.k].fn : it.fn;
+    closeCtx(); if (fn) fn();
+  };
+  setTimeout(() => document.addEventListener('click', closeCtx, { once: true }), 0);
+}
+function closeCtx() { const m = $('#ctxMenu'); if (m) m.remove(); }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeCtx(); $('#lightbox').hidden = true; } });
+window.addEventListener('blur', closeCtx);
+async function askGroupName(title, value = '') {
+  const v = await dialog(`<h2>${title}</h2><label>Name der Gruppe<input id="grpName" value="${esc(value)}" placeholder="z. B. D&amp;D-Charaktere"></label>`, [['Abbrechen', ''], ['OK', 'ok', 'primary']]);
+  return v === 'ok' ? $('#grpName').value.trim() : '';
+}
+function chatMenu(e, name) {
+  const c = (state.chats || []).find((x) => x.name === name) || {};
+  const groups = state.chatGroups || [];
+  const setMeta = (b) => api('/api/chats/meta', Object.assign({ name }, b)).then(loadChats).catch((er) => toast(er.message, true));
+  ctxMenu(e, [
+    { label: '💬 Öffnen', fn: () => openProject(name, { kind: 'chat' }) },
+    { label: c.pinned ? '📌 Lösen' : '📌 Anpinnen', fn: () => setMeta({ pinned: !c.pinned }) },
+    { label: '📁 In Gruppe verschieben', sub: groups.filter((g) => g !== c.group).map((g) => ({ label: esc(g), fn: () => setMeta({ group: g }) }))
+      .concat(groups.length ? ['-'] : [], [{ label: '＋ Neue Gruppe …', fn: async () => { const g = await askGroupName('Neue Gruppe'); if (g) setMeta({ group: g }); } }], c.group ? [{ label: 'Aus der Gruppe nehmen', fn: () => setMeta({ group: '' }) }] : []) },
+    { label: '✏️ Umbenennen', fn: async () => {
+      const v = await dialog(`<h2>Chat umbenennen</h2><label>Name<input id="crName" value="${esc(c.title || '')}"></label>`, [['Abbrechen', ''], ['Speichern', 'ok', 'primary']]);
+      if (v === 'ok') { await api('/api/chats/rename', { name, title: $('#crName').value }).catch((er) => toast(er.message, true)); loadChats(); }
+    } },
+    '-',
+    { label: '🗑 Löschen', danger: true, fn: () => deleteChatAsk(name) },
+  ]);
+}
+function groupMenu(e, g) {
+  ctxMenu(e, [
+    { label: '✏️ Gruppe umbenennen', fn: async () => { const to = await askGroupName('Gruppe umbenennen', g); if (to && to !== g) api('/api/chats/groups', { rename: g, to }).then(loadChats).catch((er) => toast(er.message, true)); } },
+    { label: '🗑 Gruppe auflösen (Chats bleiben)', danger: true, fn: () => api('/api/chats/groups', { remove: g }).then(loadChats).catch((er) => toast(er.message, true)) },
+  ]);
+}
+async function deleteChatAsk(name) {
+  const v = await dialog(`<h2>„${esc(chatTitle(name))}“ löschen?</h2><p class="muted">Der Chat und alle Dateien, die der Agent darin angelegt hat, werden endgültig gelöscht.</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
+  if (v !== 'ok') return;
+  try { await api('/api/chats/delete', { name }); if (state.kind === 'chat' && state.current === name) resetChatView(); loadChats(); toast('Chat gelöscht'); } catch (e) { toast(e.message, true); }
 }
 async function newChatClick() {
   try { const r = await api('/api/chats/new', {}); await loadChats(); openProject(r.name, { kind: 'chat' }); } catch (e) { toast(e.message, true); }
@@ -266,11 +336,7 @@ $('#btnChatRename').onclick = async () => {
   await api('/api/chats/rename', { name: state.current, title: $('#crName').value }).catch((e) => toast(e.message, true));
   await loadChats(); $('#chatProject').textContent = '💬 ' + chatTitle(state.current);
 };
-$('#btnChatDelete').onclick = async () => {
-  const v = await dialog(`<h2>„${esc(chatTitle(state.current))}“ löschen?</h2><p class="muted">Der Chat und alle Dateien, die der Agent darin angelegt hat, werden endgültig gelöscht.</p>`, [['Abbrechen', ''], ['Endgültig löschen', 'ok', 'danger']]);
-  if (v !== 'ok') return;
-  try { await api('/api/chats/delete', { name: state.current }); resetChatView(); loadChats(); toast('Chat gelöscht'); } catch (e) { toast(e.message, true); }
-};
+$('#btnChatDelete').onclick = () => deleteChatAsk(state.current);
 $('#btnChatToProject').onclick = async () => {
   const sug = chatTitle(state.current).replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 50);
   const v = await dialog(`<h2>Chat als Projekt speichern</h2><label>Projektname<input id="cpName" value="${esc(sug)}"></label><p class="muted">Der Chat-Ordner wird zum Projekt (mit Git), alle Dateien kommen mit. Der bisherige Verlauf liegt danach im Projekt als <b>Chatverlauf.md</b> – der Agent kann ihn dort lesen und weitermachen.</p>`, [['Abbrechen', ''], ['Als Projekt speichern', 'ok', 'primary']]);

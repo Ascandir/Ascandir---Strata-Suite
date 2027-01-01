@@ -286,3 +286,13 @@ dialog label small.muted { display: block; font-weight: 400; margin: 2px 0; }
 .lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
 .lightbox[hidden] { display: none; } .lightbox img { max-width: 94vw; max-height: 86vh; border-radius: 10px; }
 .lb-bar { display: flex; gap: 8px; }
+.chat-sec { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #8a90a6); margin: 8px 2px 4px; }
+.chat-group { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; margin-top: 6px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; }
+.chat-group:hover { background: #1c2030; }
+.empty.small { font-size: 12px; padding: 4px 10px; }
+.ctx { position: fixed; z-index: 300; min-width: 210px; background: #1a1e2b; border: 1px solid var(--line); border-radius: 10px; padding: 5px; box-shadow: 0 10px 30px rgba(0,0,0,.45); font-size: 13px; }
+.ctx hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.ctx-item { padding: 7px 10px; border-radius: 7px; cursor: pointer; position: relative; white-space: nowrap; }
+.ctx-item:hover { background: #262b3d; } .ctx-item.danger { color: #ff8a8a; }
+.ctx-sub { display: none; position: absolute; left: 100%; top: -5px; min-width: 190px; background: #1a1e2b; border: 1px solid var(--line); border-radius: 10px; padding: 5px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.has-sub:hover > .ctx-sub { display: block; }

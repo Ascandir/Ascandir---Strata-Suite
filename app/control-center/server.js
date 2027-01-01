@@ -472,12 +472,13 @@ async function strataStart(say) {
     if (budgetOn) {
       // Obergrenze: alles, was beim Start ueber dem Budget frei ist, bleibt zusaetzlich frei. Strata nimmt sich aber mehr,
       // als die Reserve verspricht (Arbeitsspeicher fuer Texte, Puffer) - das gemessene Zuviel dieses Modells wird mit abgezogen
-      const v = linuxVram(), corr = (settings.vramCorr || {})[key] || 0;
+      const v = linuxVram(), corr = Math.min(2048, (settings.vramCorr2 || {})[key] || 0);   // nie mehr als 2 GB nachregeln
       if (v) { reserve = Math.max(reserve, v.free - settings.vramBudgetMib + corr); say(`(Grafikkarte: ${v.used} von ${v.total} MB belegt - Strata bekommt hoechstens ${settings.vramBudgetMib} MB${corr ? `, nachgeregelt um ${corr} MB` : ''}.)`); }
     }
     return reserve;
   };
   const withReserve = (reserve) => reserve > 0 ? args.concat(['--vram-reserve-mib', String(reserve)]) : args;
+  const usedBefore = IS_LINUX ? (linuxVram() || {}).used || 0 : 0;
   let reserve = reserveNow();
   if (reserve > 0) say(`(${reserve} MB Grafikspeicher bleiben fuer Desktop und andere Programme frei.)`);
   // RX 9000 (RDNA4): laut Strata-Community-Messungen liest die Engine lange Texte damit etwa doppelt so schnell ein
@@ -489,19 +490,34 @@ async function strataStart(say) {
     await strata(['launch', '--stop'], { onLine: say });
     reserve = reserveNow(); r = await strata(withReserve(reserve), { onLine: say, env });
   }
+  if (r.code !== 0 && (settings.vramCorr2 || {})[key]) {
+    // mit der Nachregelung passt das Modell nicht mehr - ohne sie nochmal
+    delete settings.vramCorr2[key]; saveSettings();
+    say('Mit der Nachregelung passt das Modell nicht auf die Karte - versuche es ohne ...');
+    await strata(['launch', '--stop'], { onLine: say });
+    reserve = reserveNow(); r = await strata(withReserve(reserve), { onLine: say, env });
+  }
   if (r.code !== 0) throw new Error('Strata konnte nicht starten (Details oben).');
   // nachmessen: haelt Strata die Obergrenze? Wenn nicht, einmal mit passender Reserve neu starten und das fuer dieses Modell merken
   if (budgetOn) {
     await new Promise((res) => setTimeout(res, 8000));
-    const use = strataVramMib();
-    say(`(Strata belegt ${(use / 1024).toFixed(1)} GB Grafikspeicher.)`);
-    if (use > settings.vramBudgetMib + 512) {
-      const over = use - settings.vramBudgetMib + 256;
-      settings.vramCorr = Object.assign({}, settings.vramCorr, { [key]: ((settings.vramCorr || {})[key] || 0) + over }); saveSettings();
+    // zwei Messungen, die kleinere zaehlt: Strata-Prozesse selbst und wie viel die ganze Karte seit dem Start mehr belegt
+    const delta = usedBefore ? ((linuxVram() || {}).used || 0) - usedBefore : Infinity;
+    const use = Math.min(strataVramMib() || Infinity, delta);
+    if (Number.isFinite(use)) say(`(Strata belegt ${(use / 1024).toFixed(1)} GB Grafikspeicher.)`);
+    const had = (settings.vramCorr2 || {})[key] || 0;
+    if (Number.isFinite(use) && use > settings.vramBudgetMib + 768 && had < 2048) {
+      const over = Math.min(2048 - had, use - settings.vramBudgetMib + 256);
+      settings.vramCorr2 = Object.assign({}, settings.vramCorr2, { [key]: had + over }); saveSettings();
       say(`Das sind ${over} MB zu viel - Strata wird mit mehr Reserve neu gestartet, damit die Obergrenze passt ...`);
       await strata(['launch', '--stop'], { onLine: say, timeout: 120000 });
       reserve = reserveNow(); r = await strata(withReserve(reserve), { onLine: say, env });
-      if (r.code !== 0) throw new Error('Strata konnte mit der kleineren Grenze nicht starten - stell die Obergrenze in den Einstellungen etwas hoeher.');
+      if (r.code !== 0) {
+        delete settings.vramCorr2[key]; saveSettings();
+        say('So knapp passt das Modell nicht - starte wieder mit der normalen Grenze ...');
+        await strata(['launch', '--stop'], { onLine: say }); reserve = reserveNow(); r = await strata(withReserve(reserve), { onLine: say, env });
+        if (r.code !== 0) throw new Error('Strata konnte nicht starten (Details oben).');
+      }
       await new Promise((res) => setTimeout(res, 8000));
       say(`(Strata belegt jetzt ${(strataVramMib() / 1024).toFixed(1)} GB Grafikspeicher.)`);
     }
@@ -1285,7 +1301,7 @@ async function generateImageNow(b) {
     const mm = all[all.length - 1]; const st = parseInt(mm[1], 10), tot = parseInt(mm[2], 10);
     if (st < lastStep && hires) pass = 2;
     lastStep = st;
-    if (Date.now() - lastSent > 400 || st === tot) { lastSent = Date.now(); imgStatus({ state: pass === 2 ? 'upscaling' : 'sampling', step: st, steps: tot, pass, preview: exists(previewFile) ? '/api/images/preview?t=' + Date.now() : null }); }
+    if (Date.now() - lastSent > 400 || st === tot) { lastSent = Date.now(); imgStatus({ state: pass === 2 ? 'upscaling' : 'sampling', step: st, steps: tot, pass, preview: exists(previewFile) ? '/__suite/preview?t=' + Date.now() : null }); }
   };
   let r = await run(exe, args, { cwd: path.dirname(exe), env, timeout: 30 * 60000, onData });
   if (r.code !== 0 && /preview/i.test(r.out) && !exists(out.replace('%d', '0'))) {          // aeltere/andere Bauart kennt die Vorschau nicht
@@ -1379,7 +1395,7 @@ async function listChats() {
       if (sx && sx.title && !/^Chat \d|^New session|^Neuer Chat/i.test(sx.title)) { title = sx.title; if (title !== meta.title) writeJson(path.join(dir, '.chat.json'), Object.assign(meta, { title })); }
       if (sx && sx.time && sx.time.updated) st = { mtimeMs: sx.time.updated };
     }
-    return { name, title: title || 'Neuer Chat', modified: st ? st.mtimeMs : 0 };
+    return { name, title: title || 'Neuer Chat', modified: st ? st.mtimeMs : 0, pinned: !!meta.pinned, group: meta.group || '' };
   }));
   return list.sort((a, b) => b.modified - a.modified);
 }
@@ -1573,6 +1589,10 @@ async function strataProxy(req, res, url) {
       const j = JSON.parse(raw.toString('utf8'));
       wanted = list.find((x) => chatId(x.family, x.model) === String(j.model || '').toLowerCase()) || null;
       if (!wanted && settings.family) wanted = { family: settings.family, model: settings.model };
+      // OpenCode laesst Chats nebenbei einen Titel geben - dafuer wird Strata nicht extra gestartet
+      if (wanted && !strataState.up && /title generator|generate a (short )?title|conversation title/i.test(raw.toString('utf8').slice(0, 20000))) {
+        return send(res, 503, { error: { message: 'Strata ist aus - Titel wird spaeter vergeben', type: 'strata_unavailable' } });
+      }
       if (wanted) {
         try { await ensureStrataModel(wanted.family, wanted.model); }
         catch (e) { return send(res, 503, { error: { message: 'Strata konnte nicht gestartet werden: ' + e.message, type: 'strata_unavailable' } }); }
@@ -1808,10 +1828,32 @@ const routes = {
   },
   // Projekte
   'GET /api/projects': async () => listProjects(),
-  'GET /api/chats': async () => listChats(),
+  'GET /api/chats': async () => ({ chats: await listChats(), groups: settings.chatGroups || [], collapsed: settings.chatGroupsCollapsed || {} }),
   'POST /api/chats/new': async () => ({ name: newChat() }),
   'POST /api/chats/rename': async (b) => { const n = safeName(b.name); const f = path.join(P.chats, n, '.chat.json'); writeJson(f, Object.assign(chatMeta(n), { title: String(b.title || '').trim().slice(0, 80), fixedTitle: true })); return { ok: true }; },
   'POST /api/chats/delete': async (b) => deleteChat(b.name),
+  'POST /api/chats/meta': async (b) => {
+    const n = safeName(b.name); const f = path.join(P.chats, n, '.chat.json'); if (!exists(path.dirname(f))) throw new Error('Chat nicht gefunden');
+    const m = chatMeta(n);
+    if (typeof b.pinned === 'boolean') m.pinned = b.pinned;
+    if (typeof b.group === 'string') { const g = b.group.trim().slice(0, 40); m.group = g; if (g && !(settings.chatGroups || []).includes(g)) { settings.chatGroups = (settings.chatGroups || []).concat([g]); saveSettings(); } }
+    writeJson(f, m); return { ok: true };
+  },
+  'GET /api/chats/groups': async () => settings.chatGroups || [],
+  'POST /api/chats/groups': async (b) => {
+    const groups = settings.chatGroups || [];
+    if (b.add) { const g = String(b.add).trim().slice(0, 40); if (g && !groups.includes(g)) settings.chatGroups = groups.concat([g]); }
+    if (b.rename && b.to) {
+      const to = String(b.to).trim().slice(0, 40); settings.chatGroups = groups.map((g) => g === b.rename ? to : g);
+      for (const c of await listChats()) if (c.group === b.rename) { const f = path.join(P.chats, c.name, '.chat.json'); writeJson(f, Object.assign(chatMeta(c.name), { group: to })); }
+    }
+    if (b.remove) {
+      settings.chatGroups = groups.filter((g) => g !== b.remove);
+      for (const c of await listChats()) if (c.group === b.remove) { const f = path.join(P.chats, c.name, '.chat.json'); writeJson(f, Object.assign(chatMeta(c.name), { group: '' })); }
+    }
+    if (typeof b.collapsed === 'object') settings.chatGroupsCollapsed = b.collapsed;
+    saveSettings(); return { groups: settings.chatGroups || [], collapsed: settings.chatGroupsCollapsed || {} };
+  },
   'POST /api/chats/to-project': async (b) => chatToProject(b.name, b.project, (t) => log(t)),
   'POST /api/projects/new': async (b) => {
     const name = safeName(b.name); const dir = path.join(P.projects, name);
@@ -2010,7 +2052,7 @@ const routes = {
     const v = b.vramReserveMib == null ? (settings.vramReserveMib || 0) : Math.max(0, Math.min(16384, parseInt(b.vramReserveMib, 10) || 0));
     if (b.vramReserveMib != null) settings.vramUserSet = true;
     settings.vramReserveMib = v; if (typeof b.amdFastPrefill === 'boolean') settings.amdFastPrefill = b.amdFastPrefill;
-    if (b.vramBudgetMib != null) delete settings.vramCorr;
+    if (b.vramBudgetMib != null) delete settings.vramCorr2;
     if (b.vramBudgetMib != null) settings.vramBudgetMib = Math.max(0, Math.min(65536, parseInt(b.vramBudgetMib, 10) || 0));
     saveSettings();
     return strataState.up ? jobStart('Strata starten (Grafikspeicher)', async (say) => { await strataStop(say); await strataStart(say); }) : { ok: true };
@@ -2041,13 +2083,13 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => clients.delete(res));
     return;
   }
-  const h = url.pathname === '/api/images/preview' ? null : routes[req.method + ' ' + url.pathname];
+  const h = url.pathname === '/api/images/preview' || url.pathname === '/__suite/preview' ? null : routes[req.method + ' ' + url.pathname];
   if (h) {
     try { send(res, 200, await h(req.method === 'POST' ? await body(req) : Object.fromEntries(url.searchParams))); }
     catch (e) { log('Fehler', url.pathname, e && e.stack || e); send(res, 400, { error: String(e && e.message || e) }); }
     return;
   }
-  if (url.pathname === '/api/images/preview') {
+  if (url.pathname === '/api/images/preview' || url.pathname === '/__suite/preview') {
     const f = path.join(P.temp, 'bild-vorschau.png'); if (!exists(f)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return fs.createReadStream(f).pipe(res);
   }
@@ -2078,12 +2120,33 @@ function serveImage(url, res) {
 const chatProxy = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (req.method === 'GET' && url.pathname.startsWith('/bilder/')) return serveImage(url, res);
+  if (url.pathname === '/__suite/inject.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUBLIC, 'chat-inject.js')).pipe(res); }
+  if (url.pathname === '/__suite/image-status') return send(res, 200, imgState);
+  if (url.pathname === '/__suite/preview') { const f = path.join(P.temp, 'bild-vorschau.png'); if (!exists(f)) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return fs.createReadStream(f).pipe(res); }
+  if (url.pathname === '/__suite/live') {                           // Live-Daten (Bild-Fortschritt, Strata) fuer die Chat-Ergaenzung
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+    res.write('retry: 2000\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return;
+  }
+  const wantsHtml = req.method === 'GET' && /text\/html/.test(req.headers.accept || '');
   const headers = Object.assign({}, req.headers, { host: `127.0.0.1:${settings.opencodePort}` });
+  if (wantsHtml) headers['accept-encoding'] = 'identity';
   if (headers.origin) headers.origin = `http://127.0.0.1:${settings.opencodePort}`;
   if (headers.referer) headers.referer = headers.referer.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${settings.opencodePort}`);
   const up = http.request({ host: '127.0.0.1', port: settings.opencodePort, path: req.url, method: req.method, headers }, (r) => {
     const h = Object.assign({}, r.headers);
     if (h.location) h.location = h.location.replace(`127.0.0.1:${settings.opencodePort}`, `127.0.0.1:${settings.chatPort}`);
+    if (wantsHtml && /text\/html/.test(h['content-type'] || '') && !h['content-encoding']) {
+      // die Chat-Ergaenzung der Suite einbinden (Bild-Animation, Strata-Hinweis, Bild gross ansehen)
+      const parts = []; r.on('data', (d) => parts.push(d));
+      r.on('end', () => {
+        let html = Buffer.concat(parts).toString('utf8');
+        const tag = '<script src="/__suite/inject.js" defer></script>';
+        html = html.includes('</head>') ? html.replace('</head>', tag + '</head>') : html + tag;
+        const out = Buffer.from(html, 'utf8'); delete h['content-length']; h['content-length'] = out.length;
+        res.writeHead(r.statusCode, h); res.end(out);
+      });
+      return;
+    }
     res.writeHead(r.statusCode, h); r.pipe(res);
   });
   up.on('error', (e) => { log('Chat-Vermittler: ' + e.message); if (!res.headersSent) { res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }); } res.end('Der Agent ist gerade nicht erreichbar.'); });

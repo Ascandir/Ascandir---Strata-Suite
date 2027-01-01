@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.0
+- **Fix: Strata startete nicht mehr** („nachgeregelt um 4988 MB“). Die Nachregelung der Grafikspeicher-Grenze aus 1.10.0 hat sich verschätzt und Strata so wenig Platz gelassen, dass das Modell nicht mehr passte. Jetzt: zwei Messungen (die kleinere zählt), höchstens 2 GB Nachregelung, und passt das Modell damit nicht, startet Strata automatisch ohne. Alte Nachregelungen werden verworfen
+- Strata wird nicht mehr extra gestartet, nur weil der Chat nebenbei einen Titel vergeben will
+- **Rechtsklick auf einen Chat:** Öffnen, Anpinnen, in eine Gruppe verschieben (oder neue Gruppe), Umbenennen, Löschen. Gruppen lassen sich auf- und zuklappen, per Rechtsklick umbenennen oder auflösen; angepinnte Chats stehen oben
+- **Animation direkt im Chat** statt der Leiste darüber (wie bei ChatGPT/Gemini): eine Karte mit schimmerndem Rahmen, in der das Bild beim Malen langsam scharf wird, mit Schritt, Zeit und Fortschritt. Oben im Chat zeigt ein kleiner Hinweis, was Strata macht (liest ein, denkt nach, schreibt · Tokens/s, startet, Pause fürs Bild)
+- **Klick auf ein Bild im Chat** = groß ansehen, mit „Speichern“
+
 ## 1.11.1
 - **Bildstil „Wie ChatGPT“ neu abgestimmt** (nach einem Vergleich mit einem echten ChatGPT-Bild): statt glatter, fast Anime-artiger Illustration jetzt detailreiche, halb-realistische Fantasy-Malerei mit Kinolicht aus echten Lichtquellen, Hautstruktur, aufwendigen Stoffen und Schmuck, Tiefe im Hintergrund und dynamischem Blickwinkel. Bei Chroma und eigenen Modellen hält eine passende Negativ-Liste Anime-, Comic- und Plastik-Look fern
 - **Skill „Bild-Prompts“:** der Agent beschreibt jetzt wie ChatGPT eine ganze Filmszene in sechs Teilen (Figur mit echten Details, Kleidung und Material, Pose in Bewegung, Ort mit Tiefe, Kamera, Licht) – mit neuem Beispiel
