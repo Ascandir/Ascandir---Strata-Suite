@@ -54,12 +54,13 @@ Für Karten: `top-down view`, klare Wege und Räume, `format` quer.
 
 ## 5. Nachbessern und Bilder anpassen
 - **Tim will ein vorhandenes Bild ändern, aber das meiste soll gleich bleiben** (ein angehängtes Bild, z. B. von ChatGPT, oder ein Bild von dir): nimm `vorlage`:
-  - Bild, das Tim in den Chat gelegt hat → `vorlage: "anhang"`
-  - dein letztes Bild → `vorlage: "letztes"` (oder die Adresse des Bildes aus dem Chat)
-  - `prompt`: beschreib das **ganze Bild so, wie es danach aussehen soll** – also die Vorlage möglichst genau (Figur, Kleidung, Pose, Ort, Licht) **mit der gewünschten Änderung**. Kannst du das Bild sehen, beschreib, was du siehst.
-  - `staerke`: 0.3–0.4 für kleine Änderungen (Farbe, Detail, Gesichtsausdruck), 0.45–0.55 für mittlere (Kleidung, Frisur), 0.6–0.7 für große. Zu niedrig = die Änderung kommt nicht durch → nächster Versuch 0.1 höher; zu hoch = das Bild wird ein anderes → 0.1 niedriger.
+  - Bild, das Tim in den Chat gelegt hat → `vorlage: "anhang"`; dein letztes Bild → `vorlage: "letztes"` (oder die Adresse des Bildes aus dem Chat)
+  - `prompt`: beschreib das **ganze Bild so, wie es danach aussehen soll** – die Vorlage möglichst genau (Figur, Gesicht, Haar, Kleidung, Schmuck, Pose, Ort, Licht) **mit der gewünschten Änderung**. Du kannst das Bild sehen: beschreib, was du siehst.
+  - **Betrifft die Änderung nur eine Stelle** (Gesicht, Haare, Oberkörper, Kleidungsstück, Hintergrund links …): setz **`bereich`** – dann bleibt alles außerhalb **genau** wie im Original. Schätz das Rechteck im Bild in Prozent `[x, y, breite, höhe]` von links oben, lieber etwas großzügiger (10–15 % Rand). Mehrere Stellen = mehrere Rechtecke. `staerke` dann 0.55–0.75.
+  - Ohne `bereich` (Änderung betrifft das ganze Bild, z. B. Licht, Stil, Tageszeit): `staerke` 0.2–0.3 für kleine, 0.35–0.45 für mittlere, 0.5–0.6 für große Änderungen. Das ganze Bild verändert sich dabei etwas.
+  - Kommt die Änderung nicht durch → nächster Versuch `staerke` 0.1 höher (oder `bereich` etwas größer). Wird zu viel anders → 0.1 niedriger.
   - Kein `format`, kein `seed` nötig: Format und Aufbau kommen aus der Vorlage.
-- **Kleine Korrekturen an deinem letzten Bild** („Bart rot“, „etwas dunkler“): am besten auch `vorlage: "letztes"` mit `staerke` 0.35–0.45 – das hält das Bild stabiler als nur der gleiche seed.
+- **Kleine Korrekturen an deinem letzten Bild** („Bart rot“, „etwas dunkler“): am besten auch `vorlage: "letztes"` – mit `bereich` um die Stelle, wenn es nur eine Stelle ist. Das hält das Bild stabiler als nur der gleiche seed.
 - Ohne Vorlage: Nimm die **letzte Beschreibung**, ändere **nur die Stelle**, die Tim stört, und ruf `bild_erzeugen` mit **demselben seed** auf.
 - „Andere Variante“, „nochmal anders“ oder „zeig mir mehrere“: seed weglassen, bei mehreren `anzahl: 3`.
 - Ganz neues Motiv: neue Beschreibung, kein seed.

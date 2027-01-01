@@ -5,6 +5,7 @@
 'use strict';
 const http = require('http');
 const net = require('net');
+const zlib = require('zlib');
 const https = require('https');
 const fs = require('fs');
 const os = require('os');
@@ -1265,6 +1266,38 @@ function imageSize(file) {
   } catch { }
   return null;
 }
+// Maske fuer "nur diesen Bereich aendern": weisse Rechtecke (weich auslaufend) auf Schwarz, als Graustufen-PNG
+function writeMask(file, W, H, boxes) {
+  const feather = Math.max(8, Math.round(Math.min(W, H) * 0.04));
+  const rects = boxes.map((b) => { const [x, y, w, h] = b.map(Number); return [x / 100 * W, y / 100 * H, (x + w) / 100 * W, (y + h) / 100 * H]; });
+  const raw = Buffer.alloc((W + 1) * H);
+  for (let yy = 0; yy < H; yy++) {
+    raw[yy * (W + 1)] = 0;
+    for (let xx = 0; xx < W; xx++) {
+      let v = 0;
+      for (const [x0, y0, x1, y1] of rects) {
+        const dx = Math.max(x0 - xx, 0, xx - x1), dy = Math.max(y0 - yy, 0, yy - y1);
+        const d = Math.sqrt(dx * dx + dy * dy); const a = d <= 0 ? 1 : Math.max(0, 1 - d / feather);
+        if (a > v) v = a;
+      }
+      raw[yy * (W + 1) + 1 + xx] = Math.round(v * 255);
+    }
+  }
+  const crcT = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcT[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 0; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  fs.writeFileSync(file, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+}
+function parseBoxes(v) {
+  if (!v) return null;
+  let a = v; if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = a.split(/[;|]/).map((x) => x.split(/[ ,]+/).filter(Boolean).map(Number)); } }
+  if (Array.isArray(a) && a.length === 4 && a.every((x) => typeof x === 'number')) a = [a];
+  if (Array.isArray(a) && a.length && !Array.isArray(a[0]) && typeof a[0] === 'object') a = a.map((o) => [o.x, o.y, o.w ?? o.breite, o.h ?? o.hoehe]);
+  a = (Array.isArray(a) ? a : []).filter((b) => Array.isArray(b) && b.length === 4 && b.every((x) => Number.isFinite(Number(x))))
+    .map((b) => { let [x, y, w, h] = b.map(Number); x = Math.max(0, Math.min(100, x)); y = Math.max(0, Math.min(100, y)); w = Math.max(1, Math.min(100 - x, w)); h = Math.max(1, Math.min(100 - y, h)); return [x, y, w, h]; });
+  return a.length ? a.slice(0, 6) : null;
+}
 async function lastAttachment() {
   // das zuletzt im Chat angehaengte Bild (OpenCode speichert Anhaenge als data:-Adresse in der Nachricht)
   const list = await ocRequest('GET', '/session');
@@ -1322,7 +1355,9 @@ async function generateImageNow(b) {
   else { const k = 2048 / Math.max(...natural); tw = r32(natural[0] * k); th = r32(natural[1] * k); }
   const basePx = small ? 512 * 512 : 1024 * 1024;
   let w = tw, h = th, hires = false;
-  if (tw * th > basePx * 1.4) { const k = Math.sqrt(basePx / (tw * th)); w = Math.max(256, Math.round(tw * k / 64) * 64); h = Math.max(256, Math.round(th * k / 64) * 64); hires = true; }
+  // mit Vorlage direkt in der Zielgroesse: der Bildaufbau kommt aus der Vorlage (keine doppelten Koerper) und ein
+  // zweiter 2K-Durchgang wuerde das Bild nur noch weiter von der Vorlage wegbringen
+  if (!init && tw * th > basePx * 1.4) { const k = Math.sqrt(basePx / (tw * th)); w = Math.max(256, Math.round(tw * k / 64) * 64); h = Math.max(256, Math.round(th * k / 64) * 64); hires = true; }
   const seed = Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : Math.floor(Math.random() * 2147483647);
   const n = Math.max(1, Math.min(4, parseInt(b.n, 10) || 1));
   const t0 = Date.now();
@@ -1342,8 +1377,11 @@ async function generateImageNow(b) {
   const previewFile = path.join(P.temp, 'bild-vorschau.png'); try { fs.rmSync(previewFile, { force: true }); } catch { }
   const fp = {}; for (const [k, f] of Object.entries(m.files)) fp[k] = imgPath(f);
   const neg = m.negative ? [String(b.negative || '').trim().slice(0, 800), NEG_DEFAULT, IMG_STYLES[style].neg].filter(Boolean).join(', ') : '';
-  const strength = Math.max(0.15, Math.min(0.9, parseFloat(b.strength) || 0.45));
-  const args = m.args(fp).concat(['-p', fullPrompt], neg ? ['-n', neg] : [], init ? ['-i', init, '--strength', String(strength)] : [], [
+  const boxes = init ? parseBoxes(b.area) : null;
+  const strength = Math.max(0.1, Math.min(0.9, parseFloat(b.strength) || (boxes ? 0.65 : 0.35)));
+  let maskFile = null;
+  if (boxes) { maskFile = path.join(P.temp, 'bild-maske.png'); writeMask(maskFile, tw, th, boxes); }
+  const args = m.args(fp).concat(['-p', fullPrompt], neg ? ['-n', neg] : [], init ? ['-i', init, '--strength', String(strength)] : [], maskFile ? ['--mask', maskFile] : [], [
     '-W', String(w), '-H', String(h), '-s', String(seed), '-o', out,
     '--preview', 'proj', '--preview-path', previewFile, '--preview-interval', '2'],
     hires ? ['--hires', '--hires-width', String(tw), '--hires-height', String(th), '--hires-upscaler', 'Lanczos', '--hires-denoising-strength', String(m.hiresStrength || 0.35), '--hires-steps', String(m.hiresSteps || 12)] : [], [
@@ -1376,7 +1414,7 @@ async function generateImageNow(b) {
   const images = files.map((f) => ({ file: f, url: `http://127.0.0.1:${settings.chatPort}/bilder/${path.relative(P.pictures, f).split(path.sep).map(encodeURIComponent).join('/')}` }));
   imgStatus({ state: 'done', images: images.map((x) => ({ url: x.url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '') })), seconds: secs });
   log(`Bild fertig in ${secs} s: ${files.join(', ')}`);
-  return { ok: true, edited: init ? path.basename(init) : null, strength: init ? strength : null, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: secs, images, pausedStrata: paused };
+  return { ok: true, edited: init ? path.basename(init) : null, strength: init ? strength : null, area: boxes, model: m.id, modelLabel: m.label, prompt, style, styleLabel: IMG_STYLES[style].label, seed, width: tw, height: th, seconds: secs, images, pausedStrata: paused };
 }
 function recentImages(limit = 60) {
   const out = [];

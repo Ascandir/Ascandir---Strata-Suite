@@ -21,7 +21,8 @@ const TOOL = {
       seed: { type: 'integer', description: 'Zufallszahl: gleicher seed + leicht geänderte Beschreibung = gleiches Bild mit Änderung. Weglassen = neues Bild' },
       anzahl: { type: 'integer', description: 'Wie viele Varianten (1-4), Standard 1', default: 1 },
       vorlage: { type: 'string', description: 'Ein vorhandenes Bild anpassen statt neu malen: "anhang" = das Bild, das Tim zuletzt in den Chat gelegt hat; "letztes" = das zuletzt erzeugte Bild; oder die Adresse eines Bildes aus dem Chat (…/bilder/…png). Dann bleibt Aufbau, Pose und Stil weitgehend gleich' },
-      staerke: { type: 'number', description: 'Nur mit vorlage: wie stark geändert wird, 0.2 (fast gleich) bis 0.8 (stark verändert). Kleine Änderung (Farbe, Detail) 0.3–0.4, mittlere (Kleidung, Ausdruck) 0.45–0.55, große 0.6–0.7. Standard 0.45' },
+      bereich: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'Nur mit vorlage, für höchste Originaltreue: NUR diese Bereiche werden neu gemalt, alles andere bleibt wie in der Vorlage. Liste von Rechtecken [x, y, breite, höhe] in Prozent des Bildes (0–100, von links oben), großzügig um die Stelle, z. B. [[30, 25, 40, 25]] für den Oberkörper in der Bildmitte' },
+      staerke: { type: 'number', description: 'Nur mit vorlage: wie stark geändert wird. Ohne bereich (ganzes Bild): 0.2–0.3 kleine Änderung, 0.35–0.45 mittlere, 0.5–0.6 große (Standard 0.35). Mit bereich (nur dort): 0.5–0.75 (Standard 0.65)' },
       modell: { type: 'string', description: 'Bildmodell-Kürzel. Weglassen = Tims Standard. Beim Nachbessern dasselbe wie beim letzten Bild' },
       negativ: { type: 'string', description: 'Nur für Modelle, die es verstehen (siehe unten): was NICHT im Bild sein soll, englische Stichworte' },
       stil: { type: 'string', enum: ['chatgpt', 'foto', 'fantasy', 'anime', 'comic', 'pixel', 'keiner'], description: 'Nur angeben, wenn Tim einen bestimmten Stil will. Sonst gilt sein Standard-Stil aus der Suite (meist chatgpt: poliert, natürliche Farben, weiches Licht)' },
@@ -31,7 +32,7 @@ const TOOL = {
 };
 
 function callSuite(args) {
-  const body = JSON.stringify({ init: args.vorlage, strength: args.staerke, format: args.format, model: args.modell, negative: args.negativ, prompt: args.prompt, width: args.width, height: args.height, seed: args.seed, n: args.anzahl, style: args.stil });
+  const body = JSON.stringify({ init: args.vorlage, strength: args.staerke, area: args.bereich, format: args.format, model: args.modell, negative: args.negativ, prompt: args.prompt, width: args.width, height: args.height, seed: args.seed, n: args.anzahl, style: args.stil });
   return new Promise((resolve, reject) => {
     const u = new URL('/api/images/generate', SUITE);
     const req = http.request(u, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => {
@@ -75,7 +76,7 @@ async function handle(m) {
     try {
       const r = await callSuite(a);
       const md = r.images.map((im, i) => `![${r.images.length > 1 ? 'Variante ' + (i + 1) : 'Bild'}](${im.url})`).join('\n');
-      const text = `Bild fertig in ${r.seconds} s mit ${r.modelLabel}${r.edited ? ` (angepasst nach Vorlage, Stärke ${r.strength})` : ''} (modell ${r.model}, ${r.width}x${r.height}, seed ${r.seed}, Stil: ${r.styleLabel}).\n`
+      const text = `Bild fertig in ${r.seconds} s mit ${r.modelLabel}${r.edited ? ` (angepasst nach Vorlage, Stärke ${r.strength}${r.area ? ', nur Bereich ' + JSON.stringify(r.area) : ''})` : ''} (modell ${r.model}, ${r.width}x${r.height}, seed ${r.seed}, Stil: ${r.styleLabel}).\n`
         + `Zeig es Tim, indem du genau dieses Markdown unverändert in deine Antwort schreibst (nicht umschreiben, keine andere Adresse):\n${md}\n\n`
         + `Gespeichert unter: ${r.images.map((im) => im.file).join(', ')}\n`
         + `Zum Nachbessern: seed ${r.seed} und modell ${r.model} wiederverwenden und die Beschreibung anpassen. Verwendete Beschreibung: ${r.prompt}`;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.15.0
+- **Originaltreue beim Anpassen deutlich höher:**
+  - **Nur einen Bereich ändern:** der Agent (der das Bild sehen kann) markiert die Stelle, um die es geht – nur dort wird neu gemalt, alles außerhalb bleibt wie im Original (weich auslaufende Maske, keine harten Kanten)
+  - Mit Vorlage wird jetzt direkt in 2K gemalt statt in zwei Durchgängen – der zweite Durchgang hat das Bild bisher noch einmal verändert
+  - Vorsichtigere Standard-Stärke fürs ganze Bild (0,35 statt 0,45); im markierten Bereich 0,65
+- Skill „Bild-Prompts“: wann ein Bereich markiert wird und wie man ihn schätzt
+
 ## 1.14.0
 - **Bilder anpassen statt neu malen:** Bisher hat der Agent bei „pass das Bild an, aber lass das meiste gleich“ ein ganz neues Bild gemalt – das Bild-Werkzeug konnte nur aus Text malen. Jetzt kann es eine **Vorlage** nehmen (Bild-zu-Bild): das Bild, das du in den Chat gelegt hast (z. B. von ChatGPT), dein zuletzt erzeugtes Bild oder ein beliebiges Bild aus dem Chat. Aufbau, Pose, Licht und Stil bleiben dabei weitgehend erhalten, die **Stärke** (0,2 fast gleich bis 0,8 stark verändert) bestimmt, wie viel sich ändert
 - Format und Seitenverhältnis kommen automatisch aus der Vorlage, gerendert wird wie gewohnt in 2K
