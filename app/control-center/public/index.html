@@ -48,7 +48,8 @@
 
   <main class="main">
     <nav class="tabs" id="tabs">
-      <button data-view="chat" class="on">💬 Agent</button>
+      <button data-view="chat" class="on">💬 Chat</button>
+      <button data-view="chars">🧝 Charaktere</button>
       <button data-view="github">🐙 GitHub</button>
       <button data-view="catalog">🧩 Agenten &amp; Plugins</button>
       <button data-view="models">🧠 Modelle</button>
@@ -110,7 +111,16 @@
           <p><button class="btn primary" id="btnNewChat2">＋ Neuer Chat</button></p>
           <p class="hint">Tipp: Mit <kbd>Tab</kbd> im Chat wechselst du zwischen <b>build</b> (darf ändern) und <b>plan</b> (nur planen). Hilfs-Agenten rufst du mit <b>@name</b>.</p>
         </div>
-        <iframe id="chatFrame" title="Agent" hidden></iframe>
+        <iframe id="chatFrame" title="Chat" hidden></iframe>
+      </div>
+    </section>
+
+    <section class="view" id="view-chars">
+      <div class="view-head"><h2>Charaktere</h2><span class="muted">Referenzbilder, Aussehen und Charakterbogen – der Chat kennt sie auch („mal Magnus in der Taverne“, „wie hoch ist Magnus' RK?“)</span>
+        <input class="search" id="charSearch" placeholder="Suchen …"><button class="btn primary" id="btnCharNew">＋ Neuer Charakter</button></div>
+      <div class="chars">
+        <div class="char-list" id="charCards"></div>
+        <div class="char-edit" id="charEdit"><div class="empty">Wähle links einen Charakter oder leg einen neuen an.</div></div>
       </div>
     </section>
 
@@ -190,11 +200,7 @@
             <button class="btn" id="btnCivitaiKey">Speichern</button></div>
           <small class="muted" id="civitaiKeyState"></small>
         </details>
-        <details class="img-custom" id="charBox">
-          <summary>🧝 Charaktere – gleiche Figur, gleiches Gesicht</summary>
-          <p class="muted">Gespeicherte Figuren mit fester Beschreibung und Referenzbildern. Sag im Chat z. B. „speicher das als Magnus“ und später „mal Magnus in der Taverne“. Für ein wirklich gleiches Gesicht braucht es das Bildmodell <b>Qwen-Image-Edit 2511</b>.</p>
-          <div id="charList"></div>
-        </details>
+        <p class="muted" style="margin:8px 0">🧝 Deine Charaktere (Referenzbilder, Aussehen, Charakterbogen) findest du jetzt im Reiter <a href="#" id="lnkChars">Charaktere</a>.</p>
         <details class="img-custom" id="loraBox">
           <summary>✨ LoRAs – Feinschliff für ein Bildmodell (z. B. mehr Realismus, mehr Details, ein Stil)</summary>
           <p class="muted">Eine LoRA ist eine kleine Zusatzdatei, die einem Bildmodell etwas Bestimmtes beibringt. Auf Civitai findest du viele, z. B. „realism“ oder „detail“ für Chroma/FLUX. Link zur Seite der LoRA einfügen – sie gilt dann automatisch für jedes Bild mit dem passenden Modell. Stärke 0,5–1,0 ist meist gut.</p>
@@ -342,6 +348,8 @@
 
 <div class="lightbox" id="lightbox" hidden><img alt=""><div class="lb-bar"><button class="btn small no-server" id="lbFolder">📁 Ordner</button><button class="btn small" id="lbClose">✕ Schließen</button></div></div>
 <script src="kompat.js"></script>
+<script src="sheets.js"></script>
 <script src="app.js"></script>
+<script src="chars.js"></script>
 </body>
 </html>

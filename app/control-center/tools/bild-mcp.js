@@ -55,7 +55,22 @@ const VIDEO = {
     format: { type: 'string', enum: ['hoch', 'quer', 'quadrat'], description: 'Nur ohne Startbild' },
     seed: { type: 'integer' } }, required: ['prompt'] },
 };
-const CHAR_LIST = { name: 'charaktere_liste', description: 'Zeigt die gespeicherten Charaktere mit Beschreibung und Zahl der Referenzbilder.', inputSchema: { type: 'object', properties: {} } };
+const CHAR_SHEET = {
+  name: 'charakterbogen',
+  description: 'Liest oder ändert den Charakterbogen eines Charakters aus Tims Reiter „Charaktere“ (D&D 5e 2024, Pathfinder 1e oder Pathfinder 2e). '
+    + 'LESEN (nur name): liefert alle Werte inkl. berechneter Boni (Modifikatoren, Fertigkeiten, RK, Rettungswürfe, Zauber-SG) – nutze das, wenn Tim Fragen zu seinem Charakter hat oder du Regeln auf ihn anwendest. '
+    + 'ÄNDERN nur auf Tims ausdrücklichen Wunsch (z. B. „bau mir einen Charakter“, „trag das ein“, „Stufenaufstieg“): felder mit Feldname → Wert; nur die genannten Felder werden geändert. Gibt es den Charakter noch nicht, wird er angelegt. '
+    + 'Feldnamen: ab_str/ab_dex/ab_con/ab_int/ab_wis/ab_cha (5e und PF1: Attributswert wie 16; PF2: direkt der Modifikator wie 3), '
+    + '5e: save_str … save_cha = true für geübte Rettungswürfe, sk_<fertigkeit> = 0/1/2 (–/geübt/Expertise); PF1: sk_<fertigkeit> = Ränge, cs_<fertigkeit> = true für Klassenfertigkeit; '
+    + 'PF2: sk_<fertigkeit>, fort_rank, ref_rank, will_rank, perception_rank, armor_rank usw. = U/T/E/M/L; skm_<fertigkeit> = sonstiger Bonus. Die übrigen Feldnamen (level, class, hp_max, ac, feats, spells …) nennt die Lese-Antwort. '
+    + 'Berechnete Werte NICHT eintragen, die rechnet die Suite selbst. Listen (Angriffe, Talente, Zauber, Ausrüstung) als Text mit einer Zeile pro Eintrag.',
+  inputSchema: { type: 'object', properties: {
+    name: { type: 'string', description: 'Name des Charakters' },
+    system: { type: 'string', enum: ['dnd5e2024', 'pf1e', 'pf2e'], description: 'Regelsystem – nur beim Anlegen oder wenn Tim es ändern will' },
+    felder: { type: 'object', description: 'Nur zum Ändern: Feldname → Wert', additionalProperties: true },
+    aussehen: { type: 'string', description: 'Optische Beschreibung auf Deutsch (für Tim lesbar) – nur auf Wunsch ändern' } }, required: ['name'] },
+};
+const CHAR_LIST = { name: 'charaktere_liste', description: 'Zeigt die gespeicherten Charaktere aus Tims Reiter „Charaktere“: Regelsystem, Klasse/Stufe, Aussehen und Zahl der Referenzbilder. Für die vollen Werte: charakterbogen.', inputSchema: { type: 'object', properties: {} } };
 function suiteReq(method, p, obj) {
   const body = obj ? JSON.stringify(obj) : null;
   return new Promise((resolve, reject) => {
@@ -102,7 +117,7 @@ async function toolList() {
     t.description += '\nGespeicherte Charaktere: ' + chars.map((c) => `${c.name} (${c.images.length} Referenzbild${c.images.length === 1 ? '' : 'er'})`).join(', ');
   }
   if (!inst.some((m) => m.id === 'qwenedit')) t.description += '\nHinweis: Qwen-Image-Edit ist nicht installiert – referenzen gehen erst, wenn Tim es unter Modelle → Bildgenerator installiert. charakter wirkt bis dahin nur über die gespeicherte Beschreibung.';
-  return [t, CHAR_SAVE, CHAR_LIST, VIDEO];
+  return [t, CHAR_SAVE, CHAR_LIST, CHAR_SHEET, VIDEO];
 }
 
 function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
@@ -130,9 +145,20 @@ async function handle(m) {
       return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } });
     } catch (e) { return send({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Video fehlgeschlagen: ' + e.message }] } }); }
   }
+  if (m.method === 'tools/call' && m.params && m.params.name === 'charakterbogen') {
+    const a = m.params.arguments || {};
+    try {
+      if (a.felder || a.system || a.aussehen) await suiteReq('POST', '/api/characters/save', { name: a.name, system: a.system, sheet: a.felder || undefined, merge: true, looks: a.aussehen });
+      const r = await suiteReq('GET', '/api/characters/sheet?name=' + encodeURIComponent(a.name));
+      const text = `${a.felder || a.system || a.aussehen ? 'Gespeichert. ' : ''}Charakter ${r.name}\n${r.summary}\n${r.looks ? 'Aussehen: ' + r.looks + '\n' : ''}`
+        + (r.fields.length ? `\nMögliche Feldnamen: ${r.fields.join(', ')}` : '\nNoch kein Regelsystem – zum Anlegen system setzen (dnd5e2024, pf1e oder pf2e).');
+      return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } });
+    } catch (e) { return send({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Charakterbogen: ' + e.message }] } }); }
+  }
   if (m.method === 'tools/call' && m.params && m.params.name === 'charaktere_liste') {
     const list = await suiteReq('GET', '/api/characters').catch(() => []);
-    const text = list.length ? list.map((c) => `- ${c.name}: ${c.images.length} Referenzbild(er). Beschreibung: ${c.description || '(keine)'}`).join('\n') : 'Noch keine Charaktere gespeichert.';
+    const SYS = { dnd5e2024: 'D&D 5e (2024)', pf1e: 'Pathfinder 1e', pf2e: 'Pathfinder 2e' };
+    const text = list.length ? list.map((c) => `- ${c.name}${c.system ? ` (${SYS[c.system]}${c.sheet.class ? ', ' + c.sheet.class : ''}${c.sheet.level ? ' Stufe ' + c.sheet.level : ''}${c.sheet.species || c.sheet.race || c.sheet.ancestry ? ', ' + (c.sheet.species || c.sheet.race || c.sheet.ancestry) : ''})` : ''}: ${c.images.length} Bild(er), die ersten ${Math.min(3, c.images.length)} sind Referenzen. Aussehen: ${c.looks || '(keins)'}. Bildbeschreibung (englisch): ${c.description || '(keine)'}`).join('\n') : 'Noch keine Charaktere gespeichert.';
     return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } });
   }
   if (m.method === 'tools/call') {

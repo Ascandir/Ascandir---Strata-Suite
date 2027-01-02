@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.25.0
+- **Neuer Reiter „Charaktere“:** alle deine Figuren an einem Ort – mit Referenzbildern, optischer Beschreibung und Charakterbogen
+  - **Bilder:** hochladen (auch per Ziehen), sortieren, löschen; bis zu 8 Bilder, die ersten 3 benutzt die Bild-KI als Referenz fürs gleiche Gesicht. „Porträt aus dem Aussehen malen“ malt ein Bild, das du als Referenz übernehmen kannst
+  - **Aussehen:** freie Beschreibung auf Deutsch, dazu optional eine englische Bildbeschreibung (ohne sie wird das Aussehen benutzt)
+  - **Charakterbogen für D&D 5e (2024), Pathfinder 1e und Pathfinder 2e:** Attribute, Rettungswürfe, alle Fertigkeiten, Kampfwerte, Angriffe, Zauber, Talente, Ausrüstung, Geld, Hintergrund. Modifikatoren, Übungsbonus, Fertigkeitswerte, RK (PF1 mit Berührung/auf dem falschen Fuß, KMB/KMV), Rettungswürfe und Zauber-SG werden automatisch berechnet. Speichert von selbst
+  - Regelsystem wechseln: Attribute werden umgerechnet, Grunddaten bleiben
+- **Der Chat kennt die Bögen:** neues Werkzeug `charakterbogen` – frag z. B. „wie hoch ist Magnus' RK?“ oder „bau mir einen Stufe-3-Hexenmeister in 5e 2024 und trag ihn ein“. Eingetragen wird nur, wenn du es willst
+- Der Reiter „Agent“ heißt jetzt **„Chat“**
+- Die Charakter-Liste unter Modelle → Bildgenerator ist in den neuen Reiter umgezogen
+
 ## 1.24.0
 - **Nachschliff – Chroma malt, Z-Image macht den Look:** Nach dem Malen kann ein zweites Bildmodell das fertige Bild leicht übermalen. Aufbau, Figuren, Haltung und Anzahl bleiben wie bei Chroma (das sich an die Beschreibung hält), Licht, Haut, Materialien und der ganze Stil kommen von Z-Image. Für Chroma ist Z-Image Turbo als Nachschliff voreingestellt, sobald es installiert ist
 - Einstellbar unter Modelle → Bildgenerator: welches Modell den Look liefert und wie stark (0,3 = nur der Look, 0,5 = stärker übermalt). Gilt pro Bildmodell

@@ -1360,6 +1360,7 @@ Wenn Tim ein Bild haben will („mal mir …“, „erstelle ein Bild von …“
 - **Abgebrochen:** meldet das Werkzeug, dass Tim abgebrochen hat, **nicht von selbst neu versuchen** – kurz bestätigen und fragen, was er stattdessen möchte.
 - **Videos / GIFs:** Werkzeug **video_erzeugen** (Bild lebendig machen, kurzes Video, GIF) – Ablauf im Skill.
 - **Gleiche Figur / gleiches Gesicht:** für wiederkehrende Figuren gibt es Charaktere (Werkzeuge **charakter_speichern**, **charaktere_liste**, Feld **charakter** bzw. **referenzen**) – Ablauf im Skill.
+- **Charakterbögen:** Tims Charaktere haben im Reiter „Charaktere“ einen Bogen (D&D 5e 2024, Pathfinder 1e/2e). Fragt er nach Werten seines Charakters oder wendest du Regeln auf ihn an, lies ihn mit **charakterbogen** (nur name). Eintragen oder ändern nur, wenn Tim es ausdrücklich will (z. B. „bau mir einen Charakter“, „trag das ein“, „Stufenaufstieg“) – und sag ihm danach, was du eingetragen hast.
 - Ein Bild dauert je nach Modell 20 Sekunden bis 3 Minuten; läuft Strata gerade, pausiert die Suite es dafür kurz. Sag Tim das, wenn er fragt, warum es dauert.
 ${IMG_RULES_MARK}-ende
 `);
@@ -1579,20 +1580,52 @@ async function resolveInitImage(v) {
 function characters() { return Array.isArray(settings.characters) ? settings.characters : []; }
 const charDir = (name) => path.join(P.pictures, 'Charaktere', safeName(name));
 function findCharacter(name) { const n = String(name || '').trim().toLowerCase(); return characters().find((c) => c.name.toLowerCase() === n) || characters().find((c) => c.name.toLowerCase().includes(n) && n.length >= 3); }
-function charImages(c) { return (c.images || []).map((f) => path.join(charDir(c.name), f)).filter(exists); }
+function charImages(c) { return (c.images || []).slice(0, 3).map((f) => path.join(charDir(c.name), f)).filter(exists); }   // die ersten 3 sind die Referenzen fuers Malen
+const SHEETS = require('./public/sheets.js');
+const MAX_CHAR_IMAGES = 8;
+function charPublic(c) {
+  return { name: c.name, description: c.description || '', looks: c.looks || '', system: c.system || '', sheet: c.sheet || {}, updated: c.updated || 0,
+    images: (c.images || []).map((f) => '/bilder/Charaktere/' + encodeURIComponent(safeName(c.name)) + '/' + f), files: c.images || [] };
+}
+// Regelsystem wechseln: gemeinsame Felder behalten, Attribute umrechnen (Wert <-> Modifikator), Fertigkeiten/Geübtheiten neu
+function convertSheet(from, to, sheet) {
+  const A = SHEETS.SYSTEMS[from], B = SHEETS.SYSTEMS[to]; if (!A || !B) return sheet;
+  const out = {};
+  for (const [k, v] of Object.entries(sheet)) {
+    if (/^(sk|skm|cs|save)_/.test(k) || /_rank$/.test(k)) continue;
+    if (/^ab_/.test(k) && A.abilityMode !== B.abilityMode) { const n = parseInt(v, 10); if (isNaN(n)) continue; out[k] = String(B.abilityMode === 'mod' ? Math.floor((n - 10) / 2) : 10 + 2 * n); continue; }
+    out[k] = v;
+  }
+  const folk = sheet.species || sheet.race || sheet.ancestry; if (folk) out[{ dnd5e2024: 'species', pf1e: 'race', pf2e: 'ancestry' }[to]] = folk;   // Volk/Spezies/Abstammung
+  if (sheet.attacks && to === 'pf2e') out.strikes = sheet.attacks; if (sheet.strikes && to !== 'pf2e') out.attacks = sheet.strikes;
+  return cleanSheet(to, out);
+}
+function cleanSheet(system, sheet) {
+  const keys = new Set(SHEETS.fieldKeys(system)); const out = {};
+  for (const [k, v] of Object.entries(sheet || {})) if (keys.has(k) && v !== '' && v != null) out[k] = typeof v === 'boolean' ? v : String(v).slice(0, 8000);
+  return out;
+}
 async function saveCharacter(b) {
   const name = String(b.name || '').trim().slice(0, 40); if (!name) throw new Error('Name fehlt');
   let c = findCharacter(name); const isNew = !c || c.name.toLowerCase() !== name.toLowerCase();
-  if (isNew) { c = { name, description: '', images: [] }; settings.characters = characters().concat([c]); }
-  if (b.description) c.description = String(b.description).trim().slice(0, 2500);
+  if (isNew) { c = { name, description: '', looks: '', system: '', sheet: {}, images: [] }; settings.characters = characters().concat([c]); }
+  if (b.description != null && (b.description || b.full)) c.description = String(b.description).trim().slice(0, 2500);
+  if (b.looks != null) c.looks = String(b.looks).trim().slice(0, 4000);
+  if (b.system != null) { if (b.system && !SHEETS.SYSTEMS[b.system]) throw new Error('Unbekanntes Regelsystem: ' + b.system + ' (erlaubt: ' + Object.keys(SHEETS.SYSTEMS).join(', ') + ')'); if (c.system && b.system && c.system !== b.system) c.sheet = convertSheet(c.system, b.system, c.sheet || {}); c.system = b.system; }
+  if (b.sheet) c.sheet = b.merge ? Object.assign({}, c.sheet, cleanSheet(c.system, b.sheet)) : cleanSheet(c.system, b.sheet);
+  if (b.rename && String(b.rename).trim() && String(b.rename).trim() !== c.name) {
+    const nn = String(b.rename).trim().slice(0, 40); if (findCharacter(nn) && findCharacter(nn).name.toLowerCase() === nn.toLowerCase()) throw new Error('Einen Charakter „' + nn + '“ gibt es schon.');
+    const od = charDir(c.name); c.name = nn; if (exists(od)) fs.renameSync(od, charDir(nn));
+  }
+  c.updated = Date.now();
   if (b.image) {
     const src = await resolveInitImage(b.image); fs.mkdirSync(charDir(c.name), { recursive: true });
     const f = `ref-${Date.now().toString(36)}${path.extname(src).toLowerCase() === '.jpg' || path.extname(src).toLowerCase() === '.jpeg' ? '.jpg' : '.png'}`;
     fs.copyFileSync(src, path.join(charDir(c.name), f));
-    if (b.replace) c.images = []; c.images = (c.images || []).concat([f]).slice(-3);             // hoechstens 3 Referenzbilder
+    if (b.replace) c.images = []; c.images = (c.images || []).concat([f]); while (c.images.length > MAX_CHAR_IMAGES) { const old = c.images.pop(); fs.rmSync(path.join(charDir(c.name), old), { force: true }); }
   }
   saveSettings();
-  return { ok: true, name: c.name, description: c.description, images: c.images.length };
+  return Object.assign({ ok: true }, charPublic(c), { images: c.images.length, imageUrls: charPublic(c).images });
 }
 async function resolveRefs(list) {
   const out = [];
@@ -1690,7 +1723,7 @@ async function generateImageNow(b, gen = imgCancelGen) {
   let maskFile = null;
   if (boxes) { maskFile = path.join(P.temp, 'bild-maske.png'); writeMask(maskFile, w, h, boxes); }
   const lo = loraArgs(m);
-  if (ch && ch.description && !m.edit) fullPrompt = ch.description + '\n' + fullPrompt;     // gleiche Figur: feste Beschreibung vorneweg
+  if (ch && (ch.description || ch.looks) && !m.edit) fullPrompt = (ch.description || ch.looks) + '\n' + fullPrompt;     // gleiche Figur: feste Beschreibung vorneweg
   const args = m.args(fp).concat(lo.args, refs.flatMap((r) => ['-r', r]), ['-p', fullPrompt + lo.prompt], neg ? ['-n', neg] : [], init ? ['-i', init, '--strength', String(strength)] : [], maskFile ? ['--mask', maskFile] : [], [
     '-W', String(w), '-H', String(h), '-s', String(seed), '-o', out,
     '--preview', 'proj', '--preview-path', previewFile, '--preview-interval', '2'],
@@ -2519,7 +2552,18 @@ const routes = {
   'POST /api/images/use': async (b) => { const m = imgModel(b.model); if (!m) throw new Error('Unbekanntes Bildmodell'); if (m.edit || m.video) throw new Error(m.label + (m.video ? ' macht Videos und wird dafür automatisch benutzt' : ' arbeitet nur mit Referenzbildern und wird automatisch benutzt') + ' – es kann nicht Standard sein.'); if (!modelReady(m)) throw new Error(m.label + ' ist noch nicht installiert'); settings.imageModel = m.id; saveSettings(); return { ok: true }; },
   'POST /api/images/delete': async (b) => deleteImageModel(b.model),
   'POST /api/images/custom': async (b) => { const c = await addCustomModel(b); return Object.assign({ model: c }, await jobStart('Bildmodell ' + c.label, (say) => installImageModel(c.id, say, true))); },
-  'GET /api/characters': async () => characters().map((c) => ({ name: c.name, description: c.description, images: (c.images || []).map((f) => '/bilder/Charaktere/' + encodeURIComponent(safeName(c.name)) + '/' + f) })),
+  'GET /api/characters': async () => characters().map(charPublic),
+  'GET /api/characters/sheet': async (b) => { const c = findCharacter(b.name); if (!c) throw new Error('Charakter nicht gefunden. Gespeichert: ' + (characters().map((x) => x.name).join(', ') || 'keiner'));
+    return Object.assign(charPublic(c), { summary: SHEETS.summary(c.system, c.sheet), computed: SHEETS.compute(c.system, c.sheet), fields: c.system ? SHEETS.fieldKeys(c.system) : [] }); },
+  'POST /api/characters/image': async (b) => {                 // Referenzbild loeschen oder nach vorn holen
+    const c = findCharacter(b.name); if (!c) throw new Error('Charakter nicht gefunden'); const f = path.basename(String(b.file || ''));
+    const i = (c.images || []).indexOf(f); if (i < 0) throw new Error('Bild nicht gefunden');
+    if (b.action === 'delete') { c.images.splice(i, 1); fs.rmSync(path.join(charDir(c.name), f), { force: true }); }
+    else if (b.action === 'front') { c.images.splice(i, 1); c.images.unshift(f); }
+    else if (b.action === 'left' && i > 0) { [c.images[i - 1], c.images[i]] = [c.images[i], c.images[i - 1]]; }
+    else if (b.action === 'right' && i < c.images.length - 1) { [c.images[i + 1], c.images[i]] = [c.images[i], c.images[i + 1]]; }
+    saveSettings(); return charPublic(c);
+  },
   'POST /api/characters/save': async (b) => saveCharacter(b),
   'POST /api/characters/delete': async (b) => {
     const c = findCharacter(b.name); if (!c) return { ok: true };
@@ -2629,6 +2673,22 @@ const server = http.createServer(async (req, res) => {
     res.write('retry: 1000\n\n'); clients.add(res);
     res.write('data: ' + JSON.stringify({ type: 'oc', up: ocReady }) + '\n\n');
     req.on('close', () => clients.delete(res));
+    return;
+  }
+  if (url.pathname === '/api/characters/upload' && req.method === 'POST') {
+    const c = findCharacter(url.searchParams.get('name')); if (!c) { req.resume(); return send(res, 404, { error: 'Charakter nicht gefunden' }); }
+    const chunks = []; let n = 0;
+    req.on('data', (d) => { n += d.length; if (n > 40e6) { req.destroy(); } else chunks.push(d); });
+    req.on('end', () => {
+      try {
+        const buf = Buffer.concat(chunks); const png = buf.slice(0, 4).toString('hex') === '89504e47', jpg = buf.slice(0, 3).toString('hex') === 'ffd8ff';
+        if (!png && !jpg) return send(res, 400, { error: 'Bitte ein PNG- oder JPG-Bild' });
+        fs.mkdirSync(charDir(c.name), { recursive: true }); const f = `ref-${Date.now().toString(36)}${png ? '.png' : '.jpg'}`;
+        fs.writeFileSync(path.join(charDir(c.name), f), buf); c.images = (c.images || []).concat([f]);
+        while (c.images.length > MAX_CHAR_IMAGES) { const old = c.images.pop(); fs.rmSync(path.join(charDir(c.name), old), { force: true }); }
+        c.updated = Date.now(); saveSettings(); send(res, 200, charPublic(c));
+      } catch (e) { send(res, 500, { error: e.message }); }
+    });
     return;
   }
   const h = url.pathname === '/api/images/preview' || url.pathname === '/__suite/preview' ? null : routes[req.method + ' ' + url.pathname];
