@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.29.1
+- Tempo-Anzeige: dreistellige (und vierstellige) Zahlen laufen nicht mehr über „Token/s“ und „denkt nach“ – die Zahl hat eine eigene, feste Spalte, Text und Gedanke stehen sauber daneben
+
 ## 1.29.0
 - **Charaktere importieren** – Knopf „Importieren“ im Reiter Charaktere, Feld für Feld und ohne KI-Raten:
   - **D&D 5e:** Foundry-VTT-Export eines dnd5e-Charakters (Rechtsklick auf den Charakter → „Daten exportieren“), z. B. gebaut mit dem Ascandir Character Creator. Attribute, geübte Rettungswürfe, Fertigkeiten inkl. Expertise, Klassen mit Stufen und Unterklasse, Spezies, Hintergrund, TP, Bewegung, Waffen mit Meisterschaft, Zauber und Zauberplätze, Klassen- und Spezies-Merkmale, Talente (inkl. Herkunftstalent), Ausrüstung, Geld, Sprachen, Persönlichkeit, Hintergrundgeschichte und Aussehen

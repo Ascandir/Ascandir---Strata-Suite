@@ -72,7 +72,7 @@ kbd { background: var(--s2); border: 1px solid var(--line-2); border-bottom-widt
 .rail .rail-off:hover { background: var(--bad-soft); color: var(--bad); }
 
 /* ---- Engine-Band oben: Strata-Zustand, Tempo und der Verlauf als Sediment-Linie */
-.engine { position: relative; display: grid; grid-template-columns: minmax(280px, 1fr) 380px auto auto; align-items: center; gap: var(--sp-5); padding: var(--sp-3) var(--sp-5) 30px; background: var(--s1); border-bottom: 1px solid var(--line); }
+.engine { position: relative; display: grid; grid-template-columns: minmax(280px, 1fr) 400px auto auto; align-items: center; gap: var(--sp-5); padding: var(--sp-3) var(--sp-5) 30px; background: var(--s1); border-bottom: 1px solid var(--line); }
 .engine-status { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 3px var(--sp-5); min-width: 0; overflow: hidden; }
 .engine-status .chip:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
 .engine-status .chip { flex: none; } .engine-status .chip:nth-child(2) { min-width: 0; }
@@ -84,8 +84,8 @@ kbd { background: var(--s2); border: 1px solid var(--line-2); border-bottom-widt
 .dot.busy { background: var(--accent-hi); animation: breathe 1.4s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .35; } }
 /* feste Maße: Zahl, Einheit und Gedanke dürfen die Nachbarn nie verschieben */
-.engine-rate { display: grid; grid-template-columns: 5ch minmax(0, 1fr); grid-template-rows: auto auto 18px; column-gap: 8px; align-items: baseline; width: 380px; }
-.rate-num { grid-row: 1 / 3; font-family: var(--f-display); font-size: 34px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; text-align: right; white-space: nowrap; }
+.engine-rate { display: grid; grid-template-columns: 84px minmax(0, 1fr); grid-template-rows: auto auto 18px; column-gap: 10px; align-items: baseline; width: 400px; }
+.rate-num { grid-row: 1 / 3; align-self: center; font-family: var(--f-display); font-size: 32px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; text-align: right; white-space: nowrap; }
 .rate-unit { font-size: 12.5px; color: var(--muted); align-self: end; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .think-count { color: var(--think); font-variant-numeric: tabular-nums; }
 .phase { font-size: 12.5px; color: var(--accent-hi); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: start; }
@@ -100,7 +100,7 @@ kbd { background: var(--s2); border: 1px solid var(--line-2); border-bottom-widt
 /* Denken: Gedanken-Zeile unter dem Tempo, gedämpfter Ton statt Akzent */
 .engine-rate { position: relative; }
 .thought[hidden] { display: block !important; visibility: hidden; }
-.thought { grid-column: 1 / -1; grid-row: 3; min-width: 0; width: 100%; font-size: 12.5px; font-style: italic; color: var(--think); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.thought { grid-column: 2; grid-row: 3; min-width: 0; width: 100%; font-size: 12.5px; font-style: italic; color: var(--think); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
 body.is-thinking .phase { color: var(--think); }
 body.is-thinking .rate-num { color: var(--think); }
 
