@@ -16,27 +16,27 @@
   const CARD_CSS = `
     * { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
     .card { width: min(260px, 100%); border-radius: 20px; padding: 3px; margin: 10px 0 4px;
-      background: conic-gradient(from var(--a, 0deg), #7c8cff, #c48cff, #ff9fd0, #7c8cff); animation: spin 3s linear infinite, pop .35s cubic-bezier(.2,.8,.2,1); }
-    .card.done { animation: none; background: linear-gradient(135deg, #3ecf8e, #7c8cff); }
-    .card.err { animation: none; background: #7a2b2b; }
+      background: conic-gradient(from var(--a, 0deg), #5db9a5, #2f5a52, #74cab7, #5db9a5); animation: spin 3s linear infinite, pop .35s cubic-bezier(.2,.8,.2,1); }
+    .card.done { animation: none; background: #5db9a5; }
+    .card.err { animation: none; background: #6a3630; }
     @property --a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
     @keyframes spin { to { --a: 360deg; } }
     @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
-    .inner { border-radius: 17px; overflow: hidden; background: #12141c; }
-    .pic { position: relative; width: 100%; aspect-ratio: var(--ar, 2/3); max-height: 36vh; overflow: hidden; background: #1b1f2c; }
+    .inner { border-radius: 17px; overflow: hidden; background: #15191b; }
+    .pic { position: relative; width: 100%; aspect-ratio: var(--ar, 2/3); max-height: 36vh; overflow: hidden; background: #1b2023; }
     .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: filter .6s; }
     .shimmer { position: absolute; inset: 0; background: linear-gradient(110deg, transparent 20%, rgba(255,255,255,.10) 40%, transparent 60%); background-size: 250% 100%; animation: sh 1.6s linear infinite; }
     .card.done .shimmer, .card.err .shimmer { display: none; }
     @keyframes sh { from { background-position: 150% 0; } to { background-position: -100% 0; } }
     .blob { position: absolute; width: 60%; aspect-ratio: 1; border-radius: 50%; filter: blur(40px); opacity: .55; animation: float 6s ease-in-out infinite; }
-    .b1 { background: #7c8cff; left: -10%; top: 10%; } .b2 { background: #ff9fd0; right: -15%; bottom: 5%; animation-delay: -3s; }
+    .b1 { background: #5db9a5; left: -10%; top: 10%; } .b2 { background: #d8a0c4; right: -15%; bottom: 5%; animation-delay: -3s; }
     @keyframes float { 50% { transform: translate(18%, -12%) scale(1.15); } }
-    .txt { padding: 10px 14px 12px; color: #e8eaf4; font-size: 13px; }
-    .t1 { font-weight: 600; } .t2 { color: #9aa0b8; font-size: 12px; margin-top: 3px; }
-    .bar { height: 4px; border-radius: 2px; background: #262a38; overflow: hidden; margin-top: 8px; }
-    .cancel { margin-top: 9px; background: #262b3d; color: #e8eaf4; border: 1px solid #3a4058; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
-    .cancel:hover { background: #3a2230; border-color: #7a2b2b; }
-    .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7c8cff, #c48cff); transition: width .5s; }`;
+    .txt { padding: 10px 14px 12px; color: #e8e4d9; font-size: 13px; }
+    .t1 { font-weight: 600; } .t2 { color: #959e9d; font-size: 12px; margin-top: 3px; }
+    .bar { height: 4px; border-radius: 2px; background: #232a2d; overflow: hidden; margin-top: 8px; }
+    .cancel { margin-top: 9px; background: #2c3438; color: #e8e4d9; border: 1px solid #435055; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+    .cancel:hover { background: #33202d; border-color: #6a3630; }
+    .bar i { display: block; height: 100%; width: 0; background: #5db9a5; transition: width .5s; }`;
   const CARD_HTML = `<div class="card"><div class="inner"><div class="pic"><div class="blob b1"></div><div class="blob b2"></div><img alt="" hidden><div class="shimmer"></div></div>
     <div class="txt"><div class="t1">Bild wird gemalt …</div><div class="t2"></div><div class="bar"><i></i></div><button class="cancel" type="button">⏹ Abbrechen</button></div></div></div>`;
 
@@ -55,29 +55,29 @@
   root.innerHTML = `<style>
     * { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
     .pill { position: fixed; top: 10px; left: 50%; transform: translateX(-50%) translateY(-6px); opacity: 0; pointer-events: none; z-index: 2147483000;
-      display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-size: 12.5px; color: #e8eaf4;
-      background: rgba(22,25,36,.88); border: 1px solid rgba(124,140,255,.35); backdrop-filter: blur(8px); box-shadow: 0 6px 24px rgba(0,0,0,.35); transition: all .25s; }
+      display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-size: 12.5px; color: #e8e4d9;
+      background: rgba(27,32,35,.96); border: 1px solid rgba(93,185,165,.35); backdrop-filter: blur(8px); box-shadow: 0 6px 24px rgba(0,0,0,.35); transition: all .25s; }
     .pill.on { opacity: 1; transform: translateX(-50%); }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: #7c8cff; animation: pulse 1s infinite; } .pill.wait .dot { background: #f5c77a; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #5db9a5; animation: pulse 1s infinite; } .pill.wait .dot { background: #dea844; }
     @keyframes pulse { 50% { opacity: .3; transform: scale(.8); } }
     .float { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 2147483000; width: min(260px, 70vw); display: none; }
     .float.on { display: block; }
-    .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 92vw); z-index: 2147483500; background: #12141c; color: #e8eaf4; border-left: 1px solid #2a2f42;
+    .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 92vw); z-index: 2147483500; background: #15191b; color: #e8e4d9; border-left: 1px solid #30393d;
       box-shadow: -20px 0 50px rgba(0,0,0,.4); transform: translateX(105%); transition: transform .28s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; }
     .drawer.on { transform: none; }
-    .dh { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid #2a2f42; font-weight: 600; font-size: 14px; }
-    .dh button { background: none; border: 0; color: #9aa0b8; font-size: 16px; cursor: pointer; }
+    .dh { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid #30393d; font-weight: 600; font-size: 14px; }
+    .dh button { background: none; border: 0; color: #959e9d; font-size: 16px; cursor: pointer; }
     .db { overflow: auto; padding: 12px 16px 24px; font-size: 13px; line-height: 1.5; }
-    .q { color: #9aa0b8; font-size: 12px; margin: 14px 0 6px; } .q b { color: #c9cde0; }
-    .step { display: flex; gap: 10px; margin: 6px 0; } .num { flex: 0 0 22px; height: 22px; border-radius: 50%; background: #262b3d; color: #a9b1ff; font-size: 11px; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
-    .stxt { white-space: pre-wrap; word-break: break-word; color: #d6d9e8; } .live .num { background: #4b55a8; color: #fff; animation: pulse 1s infinite; }
-    .empty { color: #8a90a6; padding: 20px 0; }
+    .q { color: #959e9d; font-size: 12px; margin: 14px 0 6px; } .q b { color: #c3c6bf; }
+    .step { display: flex; gap: 10px; margin: 6px 0; } .num { flex: 0 0 22px; height: 22px; border-radius: 50%; background: #2c3438; color: #74cab7; font-size: 11px; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+    .stxt { white-space: pre-wrap; word-break: break-word; color: #e8e4d9; } .live .num { background: #2f5a52; color: #fff; animation: pulse 1s infinite; }
+    .empty { color: #959e9d; padding: 20px 0; }
     .lb { position: fixed; inset: 0; z-index: 2147483600; background: rgba(0,0,0,.88); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 12px; cursor: zoom-out; }
     .lb.on { display: flex; animation: fade .2s; } @keyframes fade { from { opacity: 0; } }
     .lb img { max-width: 95vw; max-height: 88vh; border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.6); cursor: default; }
-    .lb a, .lb button { color: #e8eaf4; background: #262b3d; border: 1px solid #3a4058; border-radius: 8px; padding: 6px 12px; font-size: 13px; text-decoration: none; cursor: pointer; }
+    .lb a, .lb button { color: #e8e4d9; background: #2c3438; border: 1px solid #435055; border-radius: 8px; padding: 6px 12px; font-size: 13px; text-decoration: none; cursor: pointer; }
     .lbbar { display: flex; gap: 8px; }
-    .tbtn { position: fixed; top: 10px; right: 56px; z-index: 2147482000; font-size: 12px; color: #c9cde0; background: rgba(22,25,36,.75); border: 1px solid #2f3447; border-radius: 999px; padding: 4px 11px; cursor: pointer; opacity: .75; }
+    .tbtn { position: fixed; top: 10px; right: 56px; z-index: 2147482000; font-size: 12px; color: #c3c6bf; background: rgba(27,32,35,.92); border: 1px solid #30393d; border-radius: 999px; padding: 4px 11px; cursor: pointer; opacity: .75; }
     .tbtn:hover { opacity: 1; }
     ${CARD_CSS}
   </style>
@@ -191,14 +191,14 @@
     button.b { height: 28px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 13px; cursor: pointer; opacity: .75; max-width: 190px; }
     button.b:hover { opacity: 1; background: rgba(127,127,127,.12); }
     .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .menu { position: fixed; min-width: 240px; background: #1a1e2b; color: #e8eaf4; border: 1px solid #2f3447; border-radius: 12px; padding: 6px; box-shadow: 0 12px 34px rgba(0,0,0,.45); display: none; z-index: 100; }
+    .menu { position: fixed; min-width: 240px; background: #1b2023; color: #e8e4d9; border: 1px solid #30393d; border-radius: 12px; padding: 6px; box-shadow: 0 12px 34px rgba(0,0,0,.45); display: none; z-index: 100; }
     .menu.on { display: block; }
-    .h { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #8a90a6; padding: 6px 8px 4px; }
+    .h { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #959e9d; padding: 6px 8px 4px; }
     .it { padding: 7px 9px; border-radius: 8px; cursor: pointer; font-size: 13px; display: flex; justify-content: space-between; gap: 10px; align-items: center; }
-    .it:hover { background: #262b3d; } .it.on { background: #262b3d; }
-    .tag { font-size: 11px; color: #9aa0b8; } .tag.u { color: #ff9fd0; }
-    hr { border: 0; border-top: 1px solid #2f3447; margin: 5px 0; }
-    .more { color: #a9b1ff; }
+    .it:hover { background: #2c3438; } .it.on { background: #2c3438; }
+    .tag { font-size: 11px; color: #959e9d; } .tag.u { color: #d8a0c4; }
+    hr { border: 0; border-top: 1px solid #30393d; margin: 5px 0; }
+    .more { color: #74cab7; }
   </style><button class="b" type="button" title="Bildmodell wählen"><span>🎨</span><span class="lbl">Bild</span><span>▾</span></button><div class="menu"></div>`;
   let imgModels = null;
   async function loadImgModels() { try { imgModels = await (await fetch('/__suite/image-models')).json(); } catch { imgModels = null; } renderChip(); }
@@ -207,7 +207,7 @@
     const act = imgModels && imgModels.models.find((m) => m.active);
     lbl.textContent = act ? act.label : (imgModels && imgModels.models.length ? 'Bildmodell' : 'Kein Bildmodell');
     cr.querySelector('.menu').innerHTML = '<div class="h">Bildmodell für den Chat</div>' + ((imgModels && imgModels.models.length) ? imgModels.models.map((m) =>
-      `<div class="it ${m.active ? 'on' : ''}" data-id="${escH(m.id)}"><span>${m.active ? '✓ ' : ''}${escH(m.label)}</span><span class="tag ${m.uncensored ? 'u' : ''}">${m.uncensored ? 'unzensiert · ' : ''}${escH(m.speed || '')}</span></div>`).join('') : '<div class="it" style="cursor:default;color:#8a90a6">Noch keins installiert</div>')
+      `<div class="it ${m.active ? 'on' : ''}" data-id="${escH(m.id)}"><span>${m.active ? '✓ ' : ''}${escH(m.label)}</span><span class="tag ${m.uncensored ? 'u' : ''}">${m.uncensored ? 'unzensiert · ' : ''}${escH(m.speed || '')}</span></div>`).join('') : '<div class="it" style="cursor:default;color:#959e9d">Noch keins installiert</div>')
       + '<hr><div class="it more" data-more="1">Bildmodelle verwalten …</div>';
   }
   cr.querySelector('.b').onclick = (e) => {
@@ -237,10 +237,13 @@
     const p = $('pill'); let t = '', wait = false;
     if (s.pausedForImage) { t = 'Strata macht Pause, solange das Bild entsteht'; wait = true; }
     else if (s.starting) { t = 'Strata startet … (1–3 Minuten)'; wait = true; }
-    else if (s.up && s.busy) {
-      const ph = String(s.phase || '').toLowerCase();
-      const what = /reading|prompt/.test(ph) ? 'liest ein' : /think/.test(ph) ? 'denkt nach' : 'schreibt';
-      t = `Strata ${what}` + (s.tokens_per_s ? ` · ${Math.round(s.tokens_per_s)} Tokens/s` : '') + (s.generated ? ` · ${s.generated} Tokens` : '');
+    else if (s.up && (s.busy || (s.think && s.think.live))) {
+      const th = s.think || {}; const ph = String(s.phase || '').toLowerCase();
+      const thinking = th.live ? th.mode === 'thinking' : /think/.test(ph);
+      const what = th.live && th.mode ? (thinking ? 'denkt nach' : 'schreibt') : /reading|prompt/.test(ph) ? 'liest ein' : thinking ? 'denkt nach' : 'schreibt';
+      const rate = s.tokens_per_s || (thinking ? th.thinkTps : th.writeTps);
+      const k = (n) => n >= 1000 ? (n / 1000).toFixed(1).replace('.', ',') + 'k' : String(n);
+      t = `Strata ${what}` + (rate ? ` · ${Math.round(rate)} Tokens/s` : '') + (th.thinkTokens ? ` · ≈ ${k(th.thinkTokens)} gedacht` : '') + (th.writeTokens ? ` · ${k(th.writeTokens)} geschrieben` : (!th.live && s.generated ? ` · ${s.generated} Tokens` : ''));
     }
     p.className = 'pill' + (t ? ' on' : '') + (wait ? ' wait' : '');
     if (t) $('ptxt').textContent = t;

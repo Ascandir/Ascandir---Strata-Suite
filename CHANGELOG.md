@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.26.0
+- **Neues Design „Kernprobe“:** die ganze Suite neu gestaltet – Basalt-Schichten statt violetter Karten, ein Akzent (Grünspan) nur für Aktionen, eigene Schriften (Bricolage Grotesque für Überschriften, Atkinson Hyperlegible Next für Text – besonders gut lesbar, lokal mitgeliefert)
+  - **Navigationsleiste links** statt der Reiter oben
+  - **Engine-Band oben auf jeder Seite:** Strata-Zustand, Modell, Tempo, Werte und der Verlauf als Linie am unteren Rand
+  - Chats und Projekte nur noch im Chat – die anderen Seiten haben die volle Breite
+  - Plugins, Modelle und Repos als ruhige Listen statt Kartenwände; eigene Symbole statt Emoji
+  - Besser lesbar: Eingabefelder mit deutlich sichtbarem Rand, sichtbarer Tastatur-Fokus, alle Texte mit ausreichendem Kontrast; passt sich an schmale Fenster an
+- **Denk-Tokens:** Während das Modell nachdenkt, zeigt die Suite „denkt nach“, wie schnell es denkt, wie viele Denk-Tokens es schon verbraucht hat und den letzten Gedanken live. Im Verlauf sind Denk-Abschnitte als eigene, dunklere Schicht zu sehen; auch die Anzeige im Chat nennt „≈ … gedacht“
+
 ## 1.25.0
 - **Neuer Reiter „Charaktere“:** alle deine Figuren an einem Ort – mit Referenzbildern, optischer Beschreibung und Charakterbogen
   - **Bilder:** hochladen (auch per Ziehen), sortieren, löschen; bis zu 8 Bilder, die ersten 3 benutzt die Bild-KI als Referenz fürs gleiche Gesicht. „Porträt aus dem Aussehen malen“ malt ein Bild, das du als Referenz übernehmen kannst

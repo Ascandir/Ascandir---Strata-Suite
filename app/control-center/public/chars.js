@@ -17,7 +17,7 @@
     $('#charCards').innerHTML = shown.map((c) => {
       const sub = [c.system ? sysLabel(c.system) : '', [c.sheet.species || c.sheet.race || c.sheet.ancestry, c.sheet.class, c.sheet.level ? 'Stufe ' + c.sheet.level : ''].filter(Boolean).join(' · ')].filter(Boolean).join('<br>');
       return `<button class="char-card${cur && cur.name === c.name ? ' on' : ''}" data-char="${esc(c.name)}">
-        ${c.images[0] ? `<img src="${c.images[0]}" alt="">` : '<span class="char-noimg">🧝</span>'}
+        ${c.images[0] ? `<img src="${c.images[0]}" alt="">` : `<span class="char-noimg">${esc(c.name.slice(0, 1).toUpperCase())}</span>`}
         <span><b>${esc(c.name)}</b><small class="muted">${sub || 'noch leer'}</small></span></button>`;
     }).join('') || `<div class="empty">${list.length ? 'Nichts gefunden.' : 'Noch keine Charaktere. Leg oben rechts einen an – oder sag im Chat „speicher das als Magnus“.'}</div>`;
     $$('#charCards [data-char]').forEach((b) => b.onclick = async () => { await flush(); cur = list.find((c) => c.name === b.dataset.char); renderCards(); renderEdit(); });
@@ -44,10 +44,10 @@
         <select id="charSystem" title="Regelsystem">${['', ...Object.keys(S.SYSTEMS)].map((k) => `<option value="${k}"${cur.system === k ? ' selected' : ''}>${k ? S.SYSTEMS[k].label : '– Regelsystem wählen –'}</option>`).join('')}</select>
         <span class="muted" id="charSaveState"></span>
         <span style="flex:1"></span>
-        <button class="btn small ghost" id="charRename">✏️ Umbenennen</button>
-        <button class="btn small ghost" id="charDelete">🗑 Löschen</button>
+        <button class="btn small ghost" id="charRename">Umbenennen</button>
+        <button class="btn small ghost" id="charDelete">Löschen</button>
       </div>
-      <div class="char-tabs"><button data-ct="look"${tab === 'look' ? ' class="on"' : ''}>🖼 Bilder &amp; Aussehen</button><button data-ct="sheet"${tab === 'sheet' ? ' class="on"' : ''}>📜 Charakterbogen</button></div>
+      <div class="char-tabs"><button data-ct="look"${tab === 'look' ? ' class="on"' : ''}>Bilder &amp; Aussehen</button><button data-ct="sheet"${tab === 'sheet' ? ' class="on"' : ''}>Charakterbogen</button></div>
       <div id="charBody"></div>`;
     $('#charSystem').onchange = async () => {
       const v = $('#charSystem').value;
@@ -79,14 +79,14 @@
         <div class="char-gallery" id="charGallery">${cur.images.map((u, i) => `<div class="char-img${i < 3 ? ' ref' : ''}">
           <img src="${u}" data-lb="${u}" alt="">${i < 3 ? '<span class="ref-badge">Referenz ' + (i + 1) + '</span>' : ''}
           <div class="char-img-btns">
-            <button class="btn small ghost" data-im="left" data-f="${esc(cur.files[i])}" title="Nach links"${i === 0 ? ' disabled' : ''}>◀</button>
-            <button class="btn small ghost" data-im="front" data-f="${esc(cur.files[i])}" title="Als Hauptbild nach vorn"${i === 0 ? ' disabled' : ''}>⭐</button>
-            <button class="btn small ghost" data-im="right" data-f="${esc(cur.files[i])}" title="Nach rechts"${i === cur.images.length - 1 ? ' disabled' : ''}>▶</button>
-            <button class="btn small ghost" data-im="delete" data-f="${esc(cur.files[i])}" title="Bild löschen">🗑</button></div></div>`).join('')}
+            <button class="btn small ghost" data-im="left" data-f="${esc(cur.files[i])}" title="Nach links" aria-label="Nach links"${i === 0 ? ' disabled' : ''}>‹</button>
+            <button class="btn small ghost" data-im="front" data-f="${esc(cur.files[i])}" title="Als Hauptbild nach vorn" aria-label="Als Hauptbild nach vorn"${i === 0 ? ' disabled' : ''}><span class="star">★</span></button>
+            <button class="btn small ghost" data-im="right" data-f="${esc(cur.files[i])}" title="Nach rechts" aria-label="Nach rechts"${i === cur.images.length - 1 ? ' disabled' : ''}>›</button>
+            <button class="btn small ghost" data-im="delete" data-f="${esc(cur.files[i])}" title="Bild löschen" aria-label="Bild löschen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></svg></button></div></div>`).join('')}
           <label class="char-drop" id="charDrop"><input type="file" id="charFile" accept="image/png,image/jpeg" multiple hidden>
-            <span>⬆<br>Bild hochladen<br><small class="muted">oder hierher ziehen</small></span></label>
+            <span>Bild hochladen<br><small class="muted">oder hierher ziehen</small></span></label>
         </div>
-        <div class="char-paint"><button class="btn" id="charPaint">🎨 Porträt aus dem Aussehen malen</button><small class="muted" id="charPaintState">Malt mit deinem Bildmodell ein Porträt (dauert ein paar Minuten). Gefällt es dir, übernimmst du es als Referenz.</small></div>
+        <div class="char-paint"><button class="btn" id="charPaint">Porträt aus dem Aussehen malen</button><small class="muted" id="charPaintState">Malt mit deinem Bildmodell ein Porträt (dauert ein paar Minuten). Gefällt es dir, übernimmst du es als Referenz.</small></div>
         <div id="charPaintOut"></div>
       </div>
       <div class="char-section"><h3>Aussehen <small class="muted">– für dich, so ausführlich du willst</small></h3>
@@ -123,14 +123,14 @@
   async function paint() {
     await flush();
     if (!cur.looks && !cur.description) return toast('Schreib zuerst das Aussehen – danach wird gemalt.', true);
-    const btn = $('#charPaint'); btn.disabled = true; $('#charPaintState').textContent = '🎨 malt … (Fortschritt unten rechts und im Chat-Status)';
+    const btn = $('#charPaint'); btn.disabled = true; $('#charPaintState').textContent = 'Malt … Fortschritt siehst du unten rechts.';
     const name = cur.name;
     try {
       const r = await api('/api/images/generate', { character: name, format: 'hoch', prompt: 'Character portrait, head and upper body, facing the viewer with a slight three-quarter turn, face clearly visible and in sharp focus, neutral expression, simple softly lit background.' });
       if (!cur || cur.name !== name) return;
       const im = r.images[0];
       $('#charPaintOut').innerHTML = `<div class="char-paint-res"><img src="${im.url}" data-lb="${im.url}" alt=""><div><p>Fertig in ${r.seconds} s mit ${esc(r.modelLabel)}.</p>
-        <button class="btn primary" id="charTake">＋ Als Referenz übernehmen</button> <button class="btn ghost" id="charAgain">↻ Nochmal</button></div></div>`;
+        <button class="btn primary" id="charTake">Als Referenz übernehmen</button> <button class="btn ghost" id="charAgain">Nochmal malen</button></div></div>`;
       $('#charPaintOut [data-lb]').onclick = () => openLightbox(im.url);
       $('#charTake').onclick = () => api('/api/characters/save', { name, image: im.url }).then(() => { $('#charPaintOut').innerHTML = ''; loadChars(name); toast('Als Referenz gespeichert'); }).catch((e) => toast(e.message, true));
       $('#charAgain').onclick = paint;

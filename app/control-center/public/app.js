@@ -21,7 +21,7 @@ const state = { info: null, projects: [], current: null, sessions: [], ocUp: fal
 // ------------------------------------------------------------------ Tabs
 $$('#tabs button').forEach((b) => b.onclick = () => showView(b.dataset.view));
 function showView(v) {
-  state.view = v;
+  state.view = v; document.body.dataset.view = v;
   $$('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
   $$('.view').forEach((s) => s.classList.toggle('on', s.id === 'view-' + v));
   if (v === 'github') loadRepos();
@@ -38,10 +38,17 @@ let lastPhase = '';
 function onStrata(s) {
   state.strata = s;
   const busy = !!s.busy;
-  const tps = busy && s.tokens_per_s != null ? s.tokens_per_s : 0;
-  spark.push(tps); if (spark.length > SPARK_N) spark.shift();
-  $('#mTps').textContent = busy ? (tps ? tps.toFixed(1) : '…') : '0';
-  $('#mPhase').textContent = s.starting ? 'startet …' : !s.up ? (s.auth ? 'kein Zugriff (API-Key)' : 'Strata aus') : busy ? phaseDe(s.phase, s.tool) : (s.queued ? `${s.queued} wartend` : 'bereit');
+  const th = s.think || {};
+  const thinking = th.live && th.mode === 'thinking';
+  const own = thinking ? th.thinkTps : th.live && th.mode === 'writing' ? th.writeTps : 0;
+  const tps = busy && s.tokens_per_s ? s.tokens_per_s : own || 0;            // Stratas eigene Messung, sonst die der Suite
+  spark.push({ v: tps, t: thinking }); if (spark.length > SPARK_N) spark.shift();
+  $('#mTps').textContent = busy || th.live ? (tps ? tps.toFixed(1) : '…') : '0';
+  $('#mPhase').textContent = s.starting ? 'startet …' : !s.up ? (s.auth ? 'kein Zugriff (API-Key)' : 'Strata aus') : thinking ? 'denkt nach' : th.live && th.mode === 'writing' ? 'schreibt die Antwort' : busy ? phaseDe(s.phase, s.tool) : (s.queued ? `${s.queued} wartend` : 'bereit');
+  document.body.classList.toggle('is-thinking', !!thinking);
+  $('#mThought').hidden = !(thinking && th.thought); if (thinking && th.thought) { const t = th.thought.length > 90 ? th.thought.slice(-90).replace(/^\S*\s/, '') : th.thought; $('#mThought').textContent = '„…' + t + '“'; }
+  const tk = th.live ? th : th.done;
+  $('#mThink').textContent = tk && tk.thinkTokens != null ? `≈ ${fmt(tk.thinkTokens)}${tk.thinkSeconds ? ' · ' + tk.thinkSeconds.toFixed(0) + ' s' : ''}` : tk && tk.think != null ? `≈ ${fmt(tk.think)}${tk.thinkSeconds ? ' · ' + tk.thinkSeconds.toFixed(0) + ' s' : ''}` : '–';
   if (busy) {
     $('#mGen').textContent = fmt(s.generated) + (s.max_tokens ? ' / ' + fmt(s.max_tokens) : '');
     $('#mPrompt').textContent = fmt(s.prompt_tokens);
@@ -117,9 +124,9 @@ function renderStrataButton() {
   if (!state.info || !state.info.tools.strata) { b.className = 'btn strata-btn wait'; b.disabled = true; b.textContent = 'Strata wird eingerichtet …'; return; }
   if (s.starting) { b.className = 'btn strata-btn wait'; b.disabled = true; b.innerHTML = '<span class="spinner" style="display:inline-block;vertical-align:-2px"></span>&nbsp; Strata startet …'; return; }
   if (s.stopping) { b.className = 'btn strata-btn wait'; b.disabled = true; b.textContent = 'Strata wird beendet …'; return; }
-  if (s.up) { b.className = 'btn strata-btn stop'; b.disabled = false; b.textContent = '■ Strata beenden'; return; }
+  if (s.up) { b.className = 'btn strata-btn stop'; b.disabled = false; b.textContent = 'Strata beenden'; return; }
   b.className = 'btn strata-btn start'; b.disabled = false;
-  b.textContent = st && st.model ? '▶ Strata starten' : '▶ Modell wählen & starten';
+  b.textContent = st && st.model ? 'Strata starten' : 'Modell wählen & starten';
 }
 $('#btnStrata').onclick = async () => {
   const s = state.strata, st = state.info && state.info.settings;
@@ -140,17 +147,18 @@ function drawSpark() {
   const w = c.clientWidth, h = c.clientHeight;
   if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
   const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-  const max = Math.max(10, ...spark) * 1.15;
+  const val = (p) => (typeof p === 'number' ? p : p.v) || 0;
+  const max = Math.max(10, ...spark.map(val)) * 1.15;
   const x = (i) => w - (spark.length - 1 - i) * (w / (SPARK_N - 1));
   const y = (v) => h - 2 - (v / max) * (h - 6);
-  g.strokeStyle = '#2a2e3a'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, h - 1.5); g.lineTo(w, h - 1.5); g.stroke();
+  const css = getComputedStyle(document.documentElement); const col = (n, f) => (css.getPropertyValue(n) || f).trim();
+  g.strokeStyle = col('--line', '#30393d'); g.lineWidth = 1; g.beginPath(); g.moveTo(0, h - .5); g.lineTo(w, h - .5); g.stroke();
   if (spark.length < 2) return;
-  const grad = g.createLinearGradient(0, 0, 0, h); grad.addColorStop(0, 'rgba(139,123,255,.45)'); grad.addColorStop(1, 'rgba(54,209,196,0)');
-  g.beginPath(); g.moveTo(x(0), h);
-  spark.forEach((v, i) => g.lineTo(x(i), y(v)));
-  g.lineTo(x(spark.length - 1), h); g.closePath(); g.fillStyle = grad; g.fill();
-  g.beginPath(); spark.forEach((v, i) => i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)));
-  g.strokeStyle = '#9d8fff'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+  spark.forEach((p, i) => { if (!i) return; const a0 = val(spark[i - 1]), a1 = val(p); if (!a0 && !a1) return;          // Flaeche je Abschnitt: Denken dunkler, Schreiben heller
+    g.beginPath(); g.moveTo(x(i - 1), h); g.lineTo(x(i - 1), y(a0)); g.lineTo(x(i), y(a1)); g.lineTo(x(i), h); g.closePath();
+    g.fillStyle = p.t ? col('--think-fill', '#263936') : col('--accent-soft', '#1d3430'); g.fill(); });
+  g.beginPath(); spark.forEach((p, i) => i ? g.lineTo(x(i), y(val(p))) : g.moveTo(x(i), y(val(p))));
+  g.strokeStyle = col('--accent', '#5db9a5'); g.lineWidth = 1.5; g.lineJoin = 'round'; g.stroke();
 }
 window.addEventListener('resize', drawSpark);
 
@@ -159,7 +167,7 @@ function renderStatusChips() {
   const strataDot = !s.up ? 'bad' : s.busy ? 'busy' : 'ok';
   $('#statusChips').innerHTML =
     `<span class="chip" title="KI-Engine"><span class="dot ${strataDot}"></span>Strata ${s.up ? (s.busy ? 'arbeitet' : 'bereit') : 'aus'}</span>` +
-    `<span class="chip" title="Aktives Modell">🧠 ${esc(st && st.model ? st.family + ' ' + st.model : 'kein Modell')}</span>` +
+    `<span class="chip" title="Aktives Modell">Modell <b>${esc(st && st.model ? st.family + ' ' + st.model : 'keins')}</b></span>` +
     `<span class="chip" title="Agenten-Server (OpenCode)"><span class="dot ${state.ocUp ? 'ok' : 'warn'}"></span>Agent ${state.ocUp ? 'bereit' : 'startet …'}</span>`;
 }
 
@@ -201,7 +209,7 @@ function renderJob(j) {
     $('#jobs').prepend(el); jobEls.set(j.id, el);
   }
   el.classList.toggle('failed', j.state === 'failed'); el.classList.toggle('done', j.state === 'done');
-  el.querySelector('.ic').innerHTML = j.state === 'running' ? '<div class="spinner"></div>' : j.state === 'done' ? '✅' : '⚠️';
+  el.querySelector('.ic').innerHTML = j.state === 'running' ? '<div class="spinner"></div>' : j.state === 'done' ? '<span class="state-ok" aria-label="fertig"></span>' : '<span class="state-bad" aria-label="fehlgeschlagen"></span>';
   el.querySelector('b').textContent = j.title;
   const last = (j.lines || []).filter(Boolean).slice(-1)[0] || '';
   el.querySelector('.last').textContent = last;
@@ -268,7 +276,7 @@ async function loadChats() {
   renderChats();
 }
 function chatRow(c) {
-  return `<div class="proj chat ${state.kind === 'chat' && state.current === c.name ? 'on' : ''}" data-name="${esc(c.name)}"><b>${c.pinned ? '📌 ' : ''}${esc(c.title)}</b><div class="meta"><small class="muted">${c.modified ? new Date(c.modified).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : ''}</small></div></div>`;
+  return `<div class="proj chat ${state.kind === 'chat' && state.current === c.name ? 'on' : ''}" data-name="${esc(c.name)}"><b>${esc(c.title)}</b><div class="meta"><small class="muted">${c.modified ? new Date(c.modified).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : ''}</small></div></div>`;
 }
 function renderChats() {
   const list = state.chats || [], groups = state.chatGroups || [], col = state.chatCollapsed || {};
@@ -276,7 +284,7 @@ function renderChats() {
   let html = pinned.length ? `<div class="chat-sec">Angepinnt</div>${pinned.map(chatRow).join('')}` : '';
   for (const g of groups) {
     const inG = list.filter((c) => !c.pinned && c.group === g);
-    html += `<div class="chat-group" data-group="${esc(g)}"><span>${col[g] ? '▸' : '▾'} 📁 ${esc(g)}</span><small class="muted">${inG.length}</small></div>`;
+    html += `<div class="chat-group" data-group="${esc(g)}"><span>${col[g] ? '▸' : '▾'} ${esc(g)}</span><small class="muted">${inG.length}</small></div>`;
     if (!col[g]) html += inG.map(chatRow).join('') || '<div class="empty small">leer – Chat per Rechtsklick hierher verschieben</div>';
   }
   const rest = list.filter((c) => !c.pinned && (!c.group || !groups.includes(c.group)));
@@ -323,7 +331,7 @@ function chatMenu(e, name) {
     { label: '💬 Öffnen', fn: () => openProject(name, { kind: 'chat' }) },
     { label: c.pinned ? '📌 Lösen' : '📌 Anpinnen', fn: () => setMeta({ pinned: !c.pinned }) },
     { label: '📁 In Gruppe verschieben', sub: groups.filter((g) => g !== c.group).map((g) => ({ label: esc(g), fn: () => setMeta({ group: g }) }))
-      .concat(groups.length ? ['-'] : [], [{ label: '＋ Neue Gruppe …', fn: async () => { const g = await askGroupName('Neue Gruppe'); if (g) setMeta({ group: g }); } }], c.group ? [{ label: 'Aus der Gruppe nehmen', fn: () => setMeta({ group: '' }) }] : []) },
+      .concat(groups.length ? ['-'] : [], [{ label: 'Neue Gruppe …', fn: async () => { const g = await askGroupName('Neue Gruppe'); if (g) setMeta({ group: g }); } }], c.group ? [{ label: 'Aus der Gruppe nehmen', fn: () => setMeta({ group: '' }) }] : []) },
     { label: '✏️ Umbenennen', fn: async () => {
       const v = await dialog(`<h2>Chat umbenennen</h2><label>Name<input id="crName" value="${esc(c.title || '')}"></label>`, [['Abbrechen', ''], ['Speichern', 'ok', 'primary']]);
       if (v === 'ok') { await api('/api/chats/rename', { name, title: $('#crName').value }).catch((er) => toast(er.message, true)); loadChats(); }
@@ -449,9 +457,9 @@ function renderRepos() {
   $('#repoList').innerHTML = repos.map((r) => {
     const cloned = local.has(r.name.toLowerCase());
     return `<div class="repo"><b>${esc(r.name)}</b><p>${esc(r.description || 'Keine Beschreibung')}</p>
-      <div class="row"><span class="badge ${r.isPrivate ? '' : 'info'}">${r.isPrivate ? '🔒 privat' : '🌍 öffentlich'}</span>
+      <div class="row"><span class="badge ${r.isPrivate ? '' : 'info'}">${r.isPrivate ? 'privat' : 'öffentlich'}</span>
       <span class="muted">${r.updatedAt ? new Date(r.updatedAt).toLocaleDateString('de-DE') : ''}</span>
-      ${cloned ? `<button class="btn small ok" data-open="${esc(r.name)}">Öffnen</button>` : `<button class="btn small primary" data-clone="${esc(r.nameWithOwner)}">⬇ Herunterladen</button>`}</div></div>`;
+      ${cloned ? `<button class="btn small ok" data-open="${esc(r.name)}">Öffnen</button>` : `<button class="btn small primary" data-clone="${esc(r.nameWithOwner)}">Herunterladen</button>`}</div></div>`;
   }).join('') || '<div class="empty">Keine Repos gefunden.</div>';
   $$('#repoList [data-open]').forEach((b) => b.onclick = () => openProject(b.dataset.open));
   $$('#repoList [data-clone]').forEach((b) => b.onclick = async () => {
@@ -472,12 +480,12 @@ async function loadCatalog() {
 function catalogItem(i) {
   return `
     <div class="item ${i.installed && i.enabled ? 'on' : ''}">
-      <div class="row"><b>${esc(i.name)}</b><span class="kind">${i.type === 'mcp' ? '🧩 Plugin' : i.type === 'skill' ? '📚 Skills' : '🤖 Agent'} · ${esc(i.category || '')}</span>
+      <div class="row"><b>${esc(i.name)}</b><span class="kind">${i.type === 'mcp' ? 'Plugin' : i.type === 'skill' ? 'Skills' : 'Agent'} · ${esc(i.category || '')}</span>
         ${i.installed ? `<label class="switch" title="ein/aus" style="margin-left:auto"><input type="checkbox" data-en="${esc(i.id)}" data-type="${i.type}" ${i.enabled ? 'checked' : ''}><span></span></label>` : ''}</div>
-      <p>${esc(i.description)}</p>${i.skills && i.skills.length ? `<small class="muted mono">${i.skills.map(esc).join(' · ')}</small>` : ''}${i.note ? `<div class="note">ℹ ${esc(i.note)}</div>` : ''}
+      <p>${esc(i.description)}</p>${i.skills && i.skills.length ? `<small class="muted mono">${i.skills.map(esc).join(' · ')}</small>` : ''}${i.note ? `<div class="note">${esc(i.note)}</div>` : ''}
       <div class="actions">${i.installed
         ? `<button class="btn small ghost" data-rm="${esc(i.id)}" data-type="${i.type}">Entfernen</button>`
-        : `<button class="btn small primary" data-add="${esc(i.id)}" data-type="${i.type}">＋ Installieren</button>`}</div>
+        : `<button class="btn small primary" data-add="${esc(i.id)}" data-type="${i.type}">Installieren</button>`}</div>
     </div>`;
 }
 function renderCatalog() {
@@ -526,13 +534,13 @@ async function searchPlugins() {
   $('#plugResults').innerHTML = `<p class="muted">${plugResults.length} Treffer · Plugins stammen von Dritten und laufen mit deinen Rechten – installiere nur, was du brauchst und dem du vertraust.</p><div class="cat-grid">` +
     plugResults.map((p, n) => `
     <div class="item ${installed.has(p.name) ? 'on' : ''}">
-      <div class="row"><b>${esc(p.title)}</b><span class="kind">🧩 ${p.kind === 'remote' ? 'online' : p.kind === 'npm' ? 'npm' : p.kind === 'pypi' ? 'Python' : '–'}${p.version ? ' · v' + esc(p.version) : ''}</span></div>
+      <div class="row"><b>${esc(p.title)}</b><span class="kind">${p.kind === 'remote' ? 'online' : p.kind === 'npm' ? 'npm' : p.kind === 'pypi' ? 'Python' : '–'}${p.version ? ' · v' + esc(p.version) : ''}</span></div>
       <small class="muted mono">${esc(p.name)}</small>
       <p>${esc(p.description || 'Keine Beschreibung.')}</p>
-      ${p.inputs.some((i) => i.required) ? '<div class="note">🔑 braucht einen Zugang/Schlüssel des Anbieters</div>' : ''}
-      ${!p.installable ? `<div class="note">ℹ ${esc(p.reason || 'nicht direkt installierbar')}</div>` : ''}
+      ${p.inputs.some((i) => i.required) ? '<div class="note">braucht einen Zugang/Schlüssel des Anbieters</div>' : ''}
+      ${!p.installable ? `<div class="note">${esc(p.reason || 'nicht direkt installierbar')}</div>` : ''}
       <div class="actions">${p.repo ? `<a class="btn small ghost" href="${esc(p.repo)}" target="_blank" rel="noopener">Quelle ↗</a>` : ''}
-        ${installed.has(p.name) ? '<span class="badge ok">installiert</span>' : p.installable ? `<button class="btn small primary" data-pi="${n}">＋ Installieren</button>` : ''}</div>
+        ${installed.has(p.name) ? '<span class="badge ok">installiert</span>' : p.installable ? `<button class="btn small primary" data-pi="${n}">Installieren</button>` : ''}</div>
     </div>`).join('') + '</div>';
   $$('#plugResults [data-pi]').forEach((b) => b.onclick = () => installPlugin(plugResults[Number(b.dataset.pi)], b));
 }
@@ -545,7 +553,7 @@ async function installPlugin(p, btn) {
     <p class="muted">Läuft ${esc(p.where || '')}: <code>${esc(p.target || '')}</code></p>
     ${fields ? '<p class="muted">Der Anbieter braucht diese Angaben. Sie werden nur in deinem Programmordner gespeichert (Agenten-Einstellungen).</p>' + fields : ''}
     <div class="warn-note">Tipp: Jedes Plugin bringt Werkzeuge mit – zu viele machen lokale Modelle langsamer und unsicherer. Schalte es aus, wenn du es nicht brauchst.</div>`,
-    [['Abbrechen', ''], ['＋ Installieren', 'ok', 'primary']]);
+    [['Abbrechen', ''], ['Installieren', 'ok', 'primary']]);
   if (v !== 'ok') return;
   const values = {}; p.inputs.forEach((i, n) => { const el = document.getElementById('pin' + n); if (el) values[i.key] = el.value; });
   btn.disabled = true;
@@ -561,7 +569,7 @@ async function loadAgents() {
       return `<span class="tag mcp ${st === 'failed' ? 'failed' : ''} ${st === 'disabled' ? 'off' : ''}" title="${esc(st + (v && v.error ? ': ' + v.error : ''))}">${esc(k)}</span>`;
     }));
   $('#activeStrip').innerHTML = tags.join('');
-  $('#liveAgents').innerHTML = tags.length ? tags.join('') + '<p class="muted" style="width:100%;margin:6px 0 0">★ = Haupt-Agent (im Chat mit Tab wählbar) · 🧩 rot = Plugin konnte nicht starten (Maus drüber für Details)</p>'
+  $('#liveAgents').innerHTML = tags.length ? tags.join('') + '<p class="muted" style="width:100%;margin:6px 0 0">★ = Haupt-Agent (im Chat mit Tab wählbar) · rot = Plugin konnte nicht starten (Maus drüber für Details)</p>'
     : '<div class="empty">Agenten-Server startet …</div>';
 }
 setInterval(() => { if (state.ocUp) loadAgents(); }, 15000);
@@ -606,11 +614,11 @@ async function loadModels() {
   let list = [];
   try { list = await api('/api/models'); } catch (e) { $('#modelList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   $('#modelList').innerHTML = list.map((m) => `
-    <div class="model ${m.active ? 'on' : ''}"><div><b>${esc(m.label)}</b>${m.active ? ' <span class="badge ok">aktiv</span>' : ''}${m.uncensored ? ' <span class="badge uncens">🔓 unzensiert</span>' : ''}${m.isNew ? ' <span class="badge info">neu</span>' : ''}
+    <div class="model ${m.active ? 'on' : ''}"><div><b>${esc(m.label)}</b>${m.active ? ' <span class="badge ok">aktiv</span>' : ''}${m.uncensored ? ' <span class="badge uncens">unzensiert</span>' : ''}${m.isNew ? ' <span class="badge info">neu</span>' : ''}
       ${m.installed ? `<span class="badge info">installiert · ${m.gb} GB</span>` : '<span class="badge">nicht installiert</span>'}
       <small>${esc(m.note || '')}</small></div>
-      ${m.active ? '' : `<button class="btn small ${m.installed ? '' : 'primary'}" data-use="${esc(m.family)}|${esc(m.model)}">${m.installed ? '▶ Verwenden' : '⬇ Installieren & starten'}</button>`}
-      ${m.installed ? '' : `<button class="btn small" data-dl="${esc(m.family)}|${esc(m.model)}">⬇ Nur installieren</button>`}
+      ${m.active ? '' : `<button class="btn small ${m.installed ? '' : 'primary'}" data-use="${esc(m.family)}|${esc(m.model)}">${m.installed ? 'Verwenden' : 'Installieren & starten'}</button>`}
+      ${m.installed ? '' : `<button class="btn small" data-dl="${esc(m.family)}|${esc(m.model)}">Nur installieren</button>`}
       ${m.installed ? `<button class="btn small danger" data-del="${esc(m.family)}|${esc(m.model)}" data-gb="${m.gb}" data-active="${m.active ? 1 : 0}">Löschen</button>` : ''}
     </div>`).join('');
   bindDownload('#modelList');
@@ -636,11 +644,11 @@ async function loadImages() {
       m.uncensored ? '<span class="badge uncens">unzensiert</span>' : '', m.custom ? '<span class="badge">eigenes</span>' : '', `<span class="badge">${esc(m.speed)}</span>`].join(' ');
     const btns = m.installing ? '<span class="muted">lädt …</span>'
       : m.installed ? `${m.active || m.edit ? (m.edit ? `<span class="badge">${m.video ? 'für Videos & GIFs' : 'automatisch bei Referenzbildern'}</span>` : '') : `<button class="btn small primary" data-imguse="${m.id}">Verwenden</button>`}<button class="btn small ghost" data-imgdel="${m.id}" data-gb="${m.sizeGb || ''}" data-label="${esc(m.label)}">Löschen</button>`
-      : `<button class="btn small primary" data-imginst="${m.id}" data-gb="${m.sizeGb || ''}" data-label="${esc(m.label)}">⬇ Installieren${m.sizeGb ? ' · ' + m.sizeGb + ' GB' : ''}</button>${m.custom ? `<button class="btn small ghost" data-imgdel="${m.id}" data-gb="" data-label="${esc(m.label)}">Entfernen</button>` : ''}`;
+      : `<button class="btn small primary" data-imginst="${m.id}" data-gb="${m.sizeGb || ''}" data-label="${esc(m.label)}">Installieren${m.sizeGb ? ' · ' + m.sizeGb + ' GB' : ''}</button>${m.custom ? `<button class="btn small ghost" data-imgdel="${m.id}" data-gb="" data-label="${esc(m.label)}">Entfernen</button>` : ''}`;
     return `<div class="img-model${m.active && m.installed ? ' active' : ''}"><div><b>${esc(m.label)}</b> ${badges}<br><small class="muted">${esc(m.info)}</small><br><small class="muted">Lizenz: ${esc(m.license)}${m.url ? ` · <a href="${esc(m.url)}" target="_blank" rel="noopener">Modellseite</a>` : ''}</small></div><div class="img-model-btns">${btns}</div></div>`;
   }).join('');
   $$('#imgModels [data-imginst]').forEach((b) => b.onclick = async () => {
-    const v = await dialog(`<h2>${esc(b.dataset.label)} installieren?</h2><p class="muted">Lädt ${b.dataset.gb ? 'ca. ' + esc(b.dataset.gb) + ' GB' : 'das Modell'} herunter (in deinen Strata-Ordner unter modelle/bild) und macht es zu deinem Bildmodell. Strata läuft dabei weiter.</p>`, [['Abbrechen', ''], ['⬇ Installieren', 'ok', 'primary']]);
+    const v = await dialog(`<h2>${esc(b.dataset.label)} installieren?</h2><p class="muted">Lädt ${b.dataset.gb ? 'ca. ' + esc(b.dataset.gb) + ' GB' : 'das Modell'} herunter (in deinen Strata-Ordner unter modelle/bild) und macht es zu deinem Bildmodell. Strata läuft dabei weiter.</p>`, [['Abbrechen', ''], ['Installieren', 'ok', 'primary']]);
     if (v === 'ok') api('/api/images/install', { model: b.dataset.imginst, quant: ($('input[name=imgq]:checked') || {}).value }).then(() => { toast('Download läuft – Fortschritt unten rechts'); loadImages(); }).catch((e) => toast(e.message, true));
   });
   $$('#imgModels [data-imguse]').forEach((b) => b.onclick = () => api('/api/images/use', { model: b.dataset.imguse }).then(() => { toast('Bildmodell gewechselt'); loadImages(); }).catch((e) => toast(e.message, true)));
@@ -667,7 +675,7 @@ async function loadImages() {
   $('#loraList').innerHTML = s.loras.map((l) => `<div class="img-model"><div><label class="toggle-row" style="margin:0"><input type="checkbox" data-loraon="${l.id}" ${l.on ? 'checked' : ''}> <b>${esc(l.label)}</b></label>
       <small class="muted">für ${esc(l.familyLabel)}${l.trigger ? ' · Stichwort: ' + esc(l.trigger) : ''}${l.url ? ` · <a href="${esc(l.url)}" target="_blank" rel="noopener">Seite</a>` : ''}${l.installing ? ' · lädt …' : l.installed ? '' : ' · <b>nicht geladen</b>'}</small></div>
       <div class="img-model-btns"><label class="muted" style="display:flex;gap:6px;align-items:center">Stärke <input type="number" min="-2" max="2" step="0.05" value="${l.weight}" data-lorawt="${l.id}" style="width:64px"></label>
-      ${!l.installed && !l.installing ? `<button class="btn small primary" data-lorainst="${l.id}">⬇ Laden</button>` : ''}<button class="btn small ghost" data-loradel="${l.id}" data-label="${esc(l.label)}">Löschen</button></div></div>`).join('') || '<small class="muted">Noch keine LoRAs.</small>';
+      ${!l.installed && !l.installing ? `<button class="btn small primary" data-lorainst="${l.id}">Laden</button>` : ''}<button class="btn small ghost" data-loradel="${l.id}" data-label="${esc(l.label)}">Löschen</button></div></div>`).join('') || '<small class="muted">Noch keine LoRAs.</small>';
   $$('#loraList [data-loraon]').forEach((c) => c.onchange = () => api('/api/images/lora/set', { id: c.dataset.loraon, on: c.checked }).catch((e) => toast(e.message, true)));
   $$('#loraList [data-lorawt]').forEach((c) => c.onchange = () => api('/api/images/lora/set', { id: c.dataset.lorawt, weight: parseFloat(c.value) }).then(() => toast('Stärke gespeichert')).catch((e) => toast(e.message, true)));
   $$('#loraList [data-lorainst]').forEach((b) => b.onclick = () => api('/api/images/lora/install', { id: b.dataset.lorainst }).then(() => { toast('LoRA wird geladen'); loadImages(); }).catch((e) => toast(e.message, true)));
@@ -676,7 +684,7 @@ async function loadImages() {
     if (v === 'ok') api('/api/images/lora/delete', { id: b.dataset.loradel }).then(loadImages).catch((e) => toast(e.message, true));
   });
   $('#imgCustomKind').innerHTML = s.kinds.map((k) => `<option value="${k.id}">${esc(k.label)}</option>`).join('');
-  $('#civitaiKeyState').textContent = s.civitaiKey ? '🔑 Civitai-Schlüssel ist gespeichert (Feld leer lassen und Speichern = entfernen)' : '';
+  $('#civitaiKeyState').textContent = s.civitaiKey ? 'Civitai-Schlüssel ist gespeichert (Feld leer lassen und Speichern = entfernen)' : '';
   const qwen = s.models.find((m) => m.id === 'qwen');
   $('#imgQuantRow').hidden = !(qwen && qwen.installed && qwen.active);
   const label = { Q8_0: 'beste Qualität', Q6_K: 'gut', Q4_K_M: 'klein' };
@@ -721,7 +729,7 @@ function bindDownload(root) {
     const [family, model] = b.dataset.dl.split('|');
     const gb = Number(b.dataset.gb || 0);
     const v = await dialog(`<h2>${esc(model)} nur installieren?</h2><p class="muted">Das Modell wird heruntergeladen${gb ? ` (ca. ${Math.round(gb)} GB)` : ''} und eingerichtet, aber <b>nicht gestartet</b>. Dein aktuelles Modell läuft so lange weiter. Danach findest du es hier und im Chat-Modellmenü.</p>`,
-      [['Abbrechen', ''], ['⬇ Herunterladen', 'ok', 'primary']]);
+      [['Abbrechen', ''], ['Herunterladen', 'ok', 'primary']]);
     if (v === 'ok') api('/api/model', { family, model, start: false }).then(() => toast('Download läuft – Fortschritt unten rechts')).catch((e) => toast(e.message, true));
   });
 }
@@ -737,7 +745,7 @@ async function loadInfo() {
   renderStatusChips(); renderStrataButton();
   $('#cloudToggle').checked = !!s.allowCloud;
   document.body.dataset.os = state.info.os || 'windows';
-  if (s.serverMode) { document.body.dataset.server = '1'; $('#btnExplorer').textContent = '⬇'; $('#btnExplorer').title = 'Projekt herunterladen'; if (state.info.servicesOff && !shuttingDown) onShutdownStep('done', 'services'); }
+  if (s.serverMode) { document.body.dataset.server = '1'; $('#btnExplorer').innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>'; $('#btnExplorer').title = 'Projekt herunterladen'; if (state.info.servicesOff && !shuttingDown) onShutdownStep('done', 'services'); }
   $$('input[name=vram]').forEach((r) => r.checked = Number(r.value) === Number(s.vramReserveMib || 0));
   $('#amdFast').checked = !!s.amdFastPrefill;
   $$('input[name=budget]').forEach((r) => r.checked = Number(r.value) === Number(s.vramBudgetMib || 0));
@@ -894,7 +902,7 @@ async function renderWizModels() {
     ['qwen', 'Q2_0', 'Qwen3.8-Flash-Next Q2_0', '~38 GB – am schnellsten'],
   ];
   $('#wizModels').innerHTML = models.map(([f, m, l, n, rec]) => `<div class="model"><div><b>${l}</b>${rec ? ' <span class="badge ok">empfohlen</span>' : ''}<small>${n}</small></div>
-    <button class="btn small ${rec ? 'primary' : ''}" data-wm="${f}|${m}">⬇ Installieren & starten</button></div>`).join('') +
+    <button class="btn small ${rec ? 'primary' : ''}" data-wm="${f}|${m}">Installieren & starten</button></div>`).join('') +
     '<p class="muted">Schon ein Modell im Ordner „modelle“? Dann wird es erkannt und nicht neu geladen.</p>';
   $$('#wizModels [data-wm]').forEach((b) => b.onclick = async () => {
     const [family, model] = b.dataset.wm.split('|');
@@ -1058,11 +1066,11 @@ function renderStrataCatalog() {
     const key = esc(m.family) + '|' + esc(m.model);
     return `<div class="model ${active ? 'on' : ''}"><div><b>${esc(m.model)}</b>
         ${active ? '<span class="badge ok">aktiv</span>' : ''}${m.installed ? '<span class="badge info">installiert</span>' : ''}${m.recommended ? '<span class="badge ok">empfohlen</span>' : ''}
-        <span class="badge ${v[1]}">${esc(v[0])}</span>${m.uncensored ? '<span class="badge uncens">🔓 unzensiert</span>' : ''}${m.nvidiaOnly ? '<span class="badge warn">für NVIDIA gebaut</span>' : ''}${m.isNew ? '<span class="badge info">neu</span>' : ''}${m.images ? '<span class="badge">liest Bilder</span>' : ''}${m.experimental ? '<span class="badge warn">experimentell</span>' : ''}${m.update ? '<span class="badge warn">neuere Datei verfügbar</span>' : ''}
+        <span class="badge ${v[1]}">${esc(v[0])}</span>${m.uncensored ? '<span class="badge uncens">unzensiert</span>' : ''}${m.nvidiaOnly ? '<span class="badge warn">für NVIDIA gebaut</span>' : ''}${m.isNew ? '<span class="badge info">neu</span>' : ''}${m.images ? '<span class="badge">liest Bilder</span>' : ''}${m.experimental ? '<span class="badge warn">experimentell</span>' : ''}${m.update ? '<span class="badge warn">neuere Datei verfügbar</span>' : ''}
         <small>${esc(m.about || '')}</small>
         <small>Download ${m.download_gb ? m.download_gb.toFixed(1) + ' GB' : '–'} · braucht ca. ${m.fit_gb ? m.fit_gb.toFixed(1) + ' GB' : '–'} Speicher${m.spill_gb ? ' · ' + m.spill_gb.toFixed(1) + ' GB davon langsamer auf der Platte' : ''}${m.credit ? ' · ' + esc(m.credit) : ''}</small></div>
-        ${active ? '' : `<button class="btn small ${m.installed ? '' : 'primary'}" data-cuse="${key}" data-inst="${m.installed ? 1 : 0}" data-gb="${m.download_gb || 0}">${m.installed ? '▶ Verwenden' : '⬇ Installieren & starten'}</button>`}
-        ${m.installed ? '' : `<button class="btn small" data-dl="${key}" data-gb="${m.download_gb || 0}">⬇ Nur installieren</button>`}
+        ${active ? '' : `<button class="btn small ${m.installed ? '' : 'primary'}" data-cuse="${key}" data-inst="${m.installed ? 1 : 0}" data-gb="${m.download_gb || 0}">${m.installed ? 'Verwenden' : 'Installieren & starten'}</button>`}
+        ${m.installed ? '' : `<button class="btn small" data-dl="${key}" data-gb="${m.download_gb || 0}">Nur installieren</button>`}
         ${m.installed ? `<button class="btn small danger" data-cdel="${key}" data-active="${active ? 1 : 0}">Löschen</button>` : ''}
       </div>`;
   }).join('') + '</div>').join('');

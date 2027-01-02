@@ -5,57 +5,64 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ascandir - Strata Suite</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/atkinson.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
-<header class="top">
-  <div class="brand"><img src="icon.svg" alt=""><div><b>Strata Suite</b><small>Ascandir · lokale KI-Werkstatt</small></div></div>
-  <div class="chips" id="statusChips"></div>
-  <div class="active-strip" id="activeStrip" title="Aktive Agenten und Erweiterungen"></div>
-  <button class="btn watch-badge" id="btnWatchBadge" hidden title="Der Modell-Wächter hat etwas Neues gefunden">🧠 Neues Modell!</button>
-  <button class="btn update-badge" id="btnUpdateBadge" hidden title="Neue Version verfügbar">⬆ Update</button>
-  <button class="btn danger" id="btnShutdown" title="Oberfläche, Agenten und Strata sauber beenden">⏻ Herunterfahren</button>
-</header>
+<body data-view="chat">
+<div class="shell">
+<nav class="rail" id="tabs" aria-label="Bereiche">
+  <div class="rail-brand" title="Ascandir · Strata Suite"><img src="icon.svg" alt=""><span>Strata</span></div>
+  <button data-view="chat" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v10.5H10l-6 4.5z"/></svg><span>Chat</span></button>
+  <button data-view="chars"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.2c.9-4.1 3.8-6.3 7.2-6.3s6.3 2.2 7.2 6.3"/></svg><span>Charaktere</span></button>
+  <button data-view="github"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.5" cy="5.5" r="2.2"/><circle cx="6.5" cy="18.5" r="2.2"/><circle cx="17.5" cy="8" r="2.2"/><path d="M6.5 7.7v8.6M17.5 10.2c0 4.2-6.5 3.4-10 6.6"/></svg><span>GitHub</span></button>
+  <button data-view="catalog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5v4.5M15 3.5v4.5M6.5 8h11v3.2a5.5 5.5 0 0 1-11 0zM12 16.7v3.8"/></svg><span>Plugins</span></button>
+  <button data-view="models"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 3 8.2l9 4.7 9-4.7z"/><path d="m3 12.6 9 4.7 9-4.7"/><path d="m3 16.8 9 4.7 9-4.7" opacity=".55"/></svg><span>Modelle</span></button>
+  <button data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9.5M18.5 7H20M4 17h3.5M12.5 17H20"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/></svg><span>Einstellungen</span></button>
+  <span class="rail-fill"></span>
+  <button class="rail-off" id="btnShutdown" title="Oberfläche, Agenten und Strata sauber beenden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 6.6a7.6 7.6 0 1 0 10.8 0"/></svg><span>Beenden</span></button>
+</nav>
+
+<div class="stage">
+  <header class="engine" id="meter">
+    <div class="engine-status" id="statusChips"></div>
+    <div class="engine-rate" title="Wie schnell Strata gerade schreibt">
+      <span class="rate-num" id="mTps">0</span><span class="rate-unit">Token/s</span>
+      <span class="phase" id="mPhase">–</span>
+      <span class="thought" id="mThought" hidden></span>
+    </div>
+    <dl class="engine-stats meter-grid">
+      <div><dt>geschrieben</dt><dd id="mGen">–</dd></div>
+      <div><dt>Ø Tempo</dt><dd id="mMean">–</dd></div>
+      <div title="Tokens, mit denen das Modell nachdenkt, bevor es antwortet (gezählt in der Suite)"><dt>gedacht</dt><dd id="mThink">–</dd></div>
+      <div><dt>Prompt</dt><dd id="mPrompt">–</dd></div>
+      <div><dt>Dauer</dt><dd id="mElapsed">–</dd></div>
+    </dl>
+    <div class="engine-actions">
+      <button class="btn watch-badge" id="btnWatchBadge" hidden title="Der Modell-Wächter hat etwas Neues gefunden">Neues Modell</button>
+      <button class="btn update-badge" id="btnUpdateBadge" hidden title="Neue Version verfügbar">Update</button>
+      <button class="btn strata-btn" id="btnStrata" disabled>…</button>
+    </div>
+    <canvas id="mSpark" aria-hidden="true"></canvas>
+  </header>
 
 <div class="layout">
   <aside class="side">
-    <section class="card meter" id="meter">
-      <div class="meter-head"><span>Schreibtempo</span><span class="phase" id="mPhase">–</span></div>
-      <div class="meter-big"><span id="mTps">0</span><small>Token/s</small></div>
-      <canvas id="mSpark" width="320" height="56"></canvas>
-      <div class="meter-grid">
-        <div><small>geschrieben</small><b id="mGen">–</b></div>
-        <div><small>Ø Tempo</small><b id="mMean">–</b></div>
-        <div><small>Prompt</small><b id="mPrompt">–</b></div>
-        <div><small>Dauer</small><b id="mElapsed">–</b></div>
-      </div>
-      <button class="btn strata-btn" id="btnStrata" disabled>…</button>
-    </section>
-
-    <section class="card chats">
-      <div class="card-head"><span>💬 Chats</span>
-        <button class="btn small primary" id="btnNewChat" title="Einfach drauflos chatten – ohne Projekt">＋ Neuer Chat</button></div>
+    <section class="side-block chats">
+      <div class="side-head"><h2>Chats</h2>
+        <button class="btn small primary" id="btnNewChat" title="Einfach drauflos chatten – ohne Projekt">Neuer Chat</button></div>
       <div class="list" id="chatList"><div class="empty">Lade …</div></div>
     </section>
-
-    <section class="card projects">
-      <div class="card-head"><span>Lokale Projekte</span>
-        <button class="btn small" id="btnNewProject" title="Neues Projekt anlegen">＋ Neu</button></div>
-      <input class="search" id="projectFilter" placeholder="Projekt suchen …">
+    <section class="side-block projects">
+      <div class="side-head"><h2>Projekte</h2>
+        <button class="btn small ghost" id="btnNewProject" title="Neues Projekt anlegen">Neu</button></div>
+      <input class="search" id="projectFilter" placeholder="Projekt suchen …" aria-label="Projekt suchen">
       <div class="list" id="projectList"><div class="empty">Lade …</div></div>
     </section>
+    <div class="side-agents"><span>Im Agenten aktiv</span><div class="active-strip" id="activeStrip" title="Aktive Agenten und Erweiterungen"></div></div>
   </aside>
 
   <main class="main">
-    <nav class="tabs" id="tabs">
-      <button data-view="chat" class="on">💬 Chat</button>
-      <button data-view="chars">🧝 Charaktere</button>
-      <button data-view="github">🐙 GitHub</button>
-      <button data-view="catalog">🧩 Agenten &amp; Plugins</button>
-      <button data-view="models">🧠 Modelle</button>
-      <button data-view="settings">⚙ Einstellungen</button>
-    </nav>
-
     <section class="view" id="view-setup">
       <div class="wizard">
         <h1>Willkommen in der Strata Suite 👋</h1>
@@ -64,7 +71,7 @@
           <h3>Programme einrichten</h3>
           <div id="setupSteps" class="setup-steps"></div>
           <div class="setup-last muted" id="setupLast"></div>
-          <button class="btn small" id="btnSetupRetry" hidden>↻ Erneut versuchen</button>
+          <button class="btn small" id="btnSetupRetry" hidden>Erneut versuchen</button>
         </div></div>
         <div class="wstep" id="ws2"><div class="wnum">2</div><div class="wbody">
           <h3>Mit GitHub verbinden</h3>
@@ -87,13 +94,13 @@
       <div class="chatbar" id="chatbar">
         <div class="chat-title"><span id="chatProject">Kein Projekt gewählt</span><small id="chatInfo"></small></div>
         <select id="sessionSelect" title="Sitzung wählen" disabled></select>
-        <button class="btn small" id="btnNewSession" disabled>＋ Neue Sitzung</button>
-        <button class="btn small" id="btnUpload" disabled>⬆ Hochladen</button>
-        <button class="btn small" id="btnChatToProject" hidden>📁 Als Projekt speichern</button>
-        <button class="btn small ghost" id="btnChatRename" hidden title="Chat umbenennen">✏️</button>
-        <button class="btn small ghost" id="btnChatDelete" hidden title="Chat löschen">🗑</button>
-        <button class="btn small ghost" id="btnExplorer" disabled title="Projektordner öffnen">📁</button>
-        <button class="btn small ghost" id="btnPopout" disabled title="Chat in eigenem Tab öffnen">↗</button>
+        <button class="btn small" id="btnNewSession" disabled>Neue Sitzung</button>
+        <button class="btn small" id="btnUpload" disabled>Hochladen</button>
+        <button class="btn small" id="btnChatToProject" hidden>Als Projekt speichern</button>
+        <button class="btn small ghost icon" id="btnChatRename" hidden title="Chat umbenennen" aria-label="Chat umbenennen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button>
+        <button class="btn small ghost icon" id="btnChatDelete" hidden title="Chat löschen" aria-label="Chat löschen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></svg></button>
+        <button class="btn small ghost icon" id="btnExplorer" disabled title="Projektordner öffnen" aria-label="Projektordner öffnen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></svg></button>
+        <button class="btn small ghost icon" id="btnPopout" disabled title="Chat in eigenem Tab öffnen" aria-label="Chat in eigenem Tab öffnen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 4.5h6v6M19.5 4.5l-8 8M10 5.5H4.5v14h14V14"/></svg></button>
       </div>
       <div class="activity" id="activity" hidden>
         <div class="act-item" id="actStrata"><span class="act-dot"></span><span class="act-text"></span></div>
@@ -103,12 +110,12 @@
           <button class="btn small ghost" id="actImgClose" title="Ausblenden">✕</button>
         </div>
       </div>
-      <div class="strata-warn" id="strataWarn" hidden>⚠ Strata ist aus – es startet automatisch, sobald du im Chat eine Nachricht schickst (1–3 Min.). <button class="btn small start-mini" id="btnWarnStart">▶ Strata starten</button></div>
+      <div class="strata-warn" id="strataWarn" hidden>Strata ist aus – es startet automatisch, sobald du im Chat eine Nachricht schickst (1–3 Min.). <button class="btn small start-mini" id="btnWarnStart">Strata starten</button></div>
       <div class="chat-frame">
         <div class="placeholder" id="chatPlaceholder">
-          <h2>Willkommen, Tim 👋</h2>
-          <p>Einfach losreden? <b>＋ Neuer Chat</b> – zum Beispiel für einen D&amp;D-Charakter, eine Idee oder eine Frage. Für Code und Tools wähle links ein Projekt oder lege eins an. Einen Chat kannst du später jederzeit als Projekt speichern.</p>
-          <p><button class="btn primary" id="btnNewChat2">＋ Neuer Chat</button></p>
+          <h2>Willkommen zurück, Tim</h2>
+          <p>Einfach losreden? Ein <b>neuer Chat</b> braucht kein Projekt – zum Beispiel für einen D&amp;D-Charakter, eine Idee oder eine Frage. Für Code und Tools wähle links ein Projekt oder lege eins an. Einen Chat kannst du später jederzeit als Projekt speichern.</p>
+          <p><button class="btn primary" id="btnNewChat2">Neuen Chat beginnen</button></p>
           <p class="hint">Tipp: Mit <kbd>Tab</kbd> im Chat wechselst du zwischen <b>build</b> (darf ändern) und <b>plan</b> (nur planen). Hilfs-Agenten rufst du mit <b>@name</b>.</p>
         </div>
         <iframe id="chatFrame" title="Chat" hidden></iframe>
@@ -117,7 +124,7 @@
 
     <section class="view" id="view-chars">
       <div class="view-head"><h2>Charaktere</h2><span class="muted">Referenzbilder, Aussehen und Charakterbogen – der Chat kennt sie auch („mal Magnus in der Taverne“, „wie hoch ist Magnus' RK?“)</span>
-        <input class="search" id="charSearch" placeholder="Suchen …"><button class="btn primary" id="btnCharNew">＋ Neuer Charakter</button></div>
+        <input class="search" id="charSearch" placeholder="Suchen …"><button class="btn primary" id="btnCharNew">Neuer Charakter</button></div>
       <div class="chars">
         <div class="char-list" id="charCards"></div>
         <div class="char-edit" id="charEdit"><div class="empty">Wähle links einen Charakter oder leg einen neuen an.</div></div>
@@ -126,22 +133,22 @@
 
     <section class="view" id="view-github">
       <div class="view-head"><h2>GitHub</h2><span id="ghUser" class="muted"></span>
-        <input class="search" id="repoFilter" placeholder="Repo suchen …"><button class="btn small" id="btnReloadRepos">↻ Aktualisieren</button></div>
+        <input class="search" id="repoFilter" placeholder="Repo suchen …"><button class="btn small" id="btnReloadRepos"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></svg>Aktualisieren</button></div>
       <div class="repo-grid" id="repoList"><div class="empty">Lade …</div></div>
     </section>
 
     <section class="view" id="view-catalog">
       <div class="view-head"><h2>Agenten &amp; Plugins</h2>
         <span class="muted">Änderungen werden im Hintergrund übernommen – der Agent wird dabei kurz neu geladen.</span>
-        <button class="btn small primary" id="btnUpdateAddons" style="margin-left:auto">⟳ Agenten &amp; Plugins aktualisieren</button></div>
+        <button class="btn small primary" id="btnUpdateAddons" style="margin-left:auto">Agenten &amp; Plugins aktualisieren</button></div>
       <div class="card plugin-search">
-        <div class="card-head"><span>🔎 Plugins suchen</span><small class="muted">im offiziellen MCP-Verzeichnis (registry.modelcontextprotocol.io) – tausende Plugins</small></div>
+        <div class="card-head"><span>Plugins suchen</span><small class="muted">im offiziellen MCP-Verzeichnis (registry.modelcontextprotocol.io) – tausende Plugins</small></div>
         <form id="plugSearchForm" class="search-row"><input class="search" id="plugQ" placeholder="z. B. github, docker, postgres, figma, blender, foundry …" autocomplete="off">
           <button class="btn primary" id="btnPlugSearch">Suchen</button></form>
         <div class="chip-row" id="plugChips"></div>
         <div id="plugResults"></div>
       </div>
-      <h3>⭐ Beliebt fürs Programmieren</h3>
+      <h3>Beliebt fürs Programmieren</h3>
       <p class="muted" style="margin-top:-4px">Die Plugins und Agenten, die Coding-Agenten am häufigsten nutzen – schon für deine Suite vorbereitet, ein Klick genügt.</p>
       <div class="cat-grid" id="popularList"></div>
       <div class="cat-filter" id="catFilter" style="margin-top:16px">
@@ -170,7 +177,7 @@
           <button class="btn primary" id="btnAddMcp">Plugin hinzufügen</button>
         </div>
         <div class="card">
-          <h3>📚 Skills von GitHub installieren</h3>
+          <h3>Skills von GitHub installieren</h3>
           <p class="muted">Skills sind Anleitungs-Ordner mit einer <code>SKILL.md</code> – dasselbe Format wie bei Claude. Der Agent lädt einen Skill nur, wenn er zur Aufgabe passt. Gib ein GitHub-Projekt an; alle Skills darin werden installiert.</p>
           <label>GitHub-Projekt<input id="skillRepo" placeholder="z. B. DietrichGebert/ponytail  oder  https://github.com/owner/repo/tree/main/skills"></label>
           <p class="muted">Skills sind reiner Text, können den Agenten aber zu Befehlen anleiten – nimm nur Quellen, denen du vertraust. Viele findest du auf <b>skills.sh</b>.</p>
@@ -181,17 +188,17 @@
 
     <section class="view" id="view-models">
       <div class="view-head"><h2>KI-Modelle</h2><span class="muted">Aktiv: <b id="curModel">–</b></span>
-        <button class="btn small" id="btnReloadModels" style="margin-left:auto">↻ Aktualisieren</button></div>
+        <button class="btn small" id="btnReloadModels" style="margin-left:auto"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></svg>Aktualisieren</button></div>
       <p class="muted">„Installieren &amp; verwenden“ lädt ein Modell einmalig herunter (viele GB, in deinen Strata-Ordner) und startet Strata damit neu.
         „Löschen“ entfernt die Modelldateien wieder. Das aktive Modell kann nicht gelöscht werden.</p>
       <div class="card img-card" id="imgCard">
-        <div class="card-head"><span>🎨 Bildgenerator</span><span class="muted" id="imgState">Lade …</span></div>
+        <div class="card-head"><span>Bildgenerator</span><span class="muted" id="imgState">Lade …</span></div>
         <p class="muted">Bilder direkt im Chat: Sag dem Agenten einfach, was du sehen willst – er zeigt dir das Bild und bessert es nach, wenn du sagst, was dir nicht passt. Läuft lokal auf deiner Grafikkarte. Während ein Bild entsteht, macht Strata kurz Pause, falls der Grafikspeicher nicht für beides reicht.</p>
         <div id="imgRunning" class="img-running" hidden><span id="imgRunningTxt"></span><button class="btn small danger" id="btnImgCancel">⏹ Abbrechen</button></div>
         <h4 class="img-sub">Bildmodelle</h4>
         <div class="img-models" id="imgModels"></div>
         <details class="img-custom">
-          <summary>➕ Eigenes Modell per Link (Civitai oder Hugging Face)</summary>
+          <summary>Eigenes Modell per Link (Civitai oder Hugging Face)</summary>
           <p class="muted">Geht für ganze Bildmodelle („Checkpoint“) vom Typ <b>Chroma</b> (Varianten wie „Uncanny Photorealism“), <b>SDXL, Pony, Illustrious</b> oder <b>SD 1.5</b> – also das meiste auf Civitai. Link zur Modellseite (civitai.com/models/…) oder bei Hugging Face direkt zur .safetensors-Datei einfügen. LoRAs gehören in den Bereich darunter.</p>
           <div class="search-row"><input class="search" id="imgCustomUrl" placeholder="https://civitai.com/models/…"></div>
           <div class="search-row"><input class="search" id="imgCustomName" placeholder="Name (optional)"><select id="imgCustomKind"></select>
@@ -200,9 +207,9 @@
             <button class="btn" id="btnCivitaiKey">Speichern</button></div>
           <small class="muted" id="civitaiKeyState"></small>
         </details>
-        <p class="muted" style="margin:8px 0">🧝 Deine Charaktere (Referenzbilder, Aussehen, Charakterbogen) findest du jetzt im Reiter <a href="#" id="lnkChars">Charaktere</a>.</p>
+        <p class="muted" style="margin:8px 0">Deine Charaktere (Referenzbilder, Aussehen, Charakterbogen) findest du jetzt im Reiter <a href="#" id="lnkChars">Charaktere</a>.</p>
         <details class="img-custom" id="loraBox">
-          <summary>✨ LoRAs – Feinschliff für ein Bildmodell (z. B. mehr Realismus, mehr Details, ein Stil)</summary>
+          <summary>LoRAs – Feinschliff für ein Bildmodell (z. B. mehr Realismus, mehr Details, ein Stil)</summary>
           <p class="muted">Eine LoRA ist eine kleine Zusatzdatei, die einem Bildmodell etwas Bestimmtes beibringt. Auf Civitai findest du viele, z. B. „realism“ oder „detail“ für Chroma/FLUX. Link zur Seite der LoRA einfügen – sie gilt dann automatisch für jedes Bild mit dem passenden Modell. Stärke 0,5–1,0 ist meist gut.</p>
           <div id="loraList"></div>
           <div class="search-row"><input class="search" id="loraUrl" placeholder="https://civitai.com/models/… (LoRA)"><select id="loraFamily"></select>
@@ -221,12 +228,12 @@
           <div class="radio-row" id="imgQuantRow" hidden></div>
           <label class="toggle-row"><input type="checkbox" id="imgChat"> <span><b>Bilder im Chat</b> – der Agent darf Bilder erzeugen</span></label>
           <div class="search-row"><input class="search" id="imgPrompt" placeholder="Schnelltest auf Englisch, z. B. a dwarf blacksmith in his forge, fantasy illustration">
-            <button class="btn" id="btnImgTest">Erzeugen</button><button class="btn ghost no-server" id="btnImgFolder">📁 Ordner</button></div>
+            <button class="btn" id="btnImgTest">Erzeugen</button><button class="btn ghost no-server" id="btnImgFolder">Ordner öffnen</button></div>
           <div class="img-gallery" id="imgGallery"></div>
         </div>
       </div>
       <div class="card watch-card">
-        <div class="card-head"><span>🔭 Modell-Wächter</span><span class="muted" id="watchChecked"></span>
+        <div class="card-head"><span>Modell-Wächter</span><span class="muted" id="watchChecked"></span>
           <button class="btn small" id="btnWatchNow">Jetzt prüfen</button></div>
         <p class="muted">Prüft beim Start und alle 6 Stunden, ob es ein neues Modell gibt: in der offiziellen Strata-Modellliste und bei Hugging Face (Qwen, Strata-Pakete, ISTA-DASLab).</p>
         <div id="watchResults"><span class="muted">Lade …</span></div>
@@ -238,13 +245,13 @@
       </div>
       <div id="modelList" class="model-list"><div class="empty">Prüfe installierte Modelle …</div></div>
       <div class="card cat-search">
-        <div class="card-head"><span>🔎 Strata-Modellsuche</span><span class="muted" id="hwInfo"></span>
-          <button class="btn small" id="btnCatReload">↻ Neu laden</button></div>
+        <div class="card-head"><span>Strata-Modellsuche</span><span class="muted" id="hwInfo"></span>
+          <button class="btn small" id="btnCatReload"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></svg>Neu laden</button></div>
         <p class="muted">Alle Modelle, die Strata herunterladen und starten kann – mit Stratas Einschätzung für deinen PC.</p>
         <input class="search" id="catSearch" placeholder="Suchen, z. B. qwen4, coder, unsloth, compact, bilder …">
         <p class="muted" style="margin:6px 0 0">🔓 <b>Unzensiert</b> = Community-Versionen mit weniger Ablehnungen – gut für Rollenspiel und freie Geschichten. Für den Coding-Agenten sind die normalen Modelle meist zuverlässiger. Modelle „für NVIDIA gebaut“ laufen auf deiner AMD-Karte schlechter oder gar nicht.</p>
         <div class="cat-filter" id="catChips" style="margin-top:8px">
-          <button class="on" data-f="all">Alle</button><button data-f="fits">Passt auf meinen PC</button><button data-f="installed">Installiert</button><button data-f="recommended">Empfohlen</button><button data-f="images">Liest Bilder</button><button data-f="uncensored">🔓 Unzensiert</button><button data-f="qwen4">🆕 Qwen4</button>
+          <button class="on" data-f="all">Alle</button><button data-f="fits">Passt auf meinen PC</button><button data-f="installed">Installiert</button><button data-f="recommended">Empfohlen</button><button data-f="images">Liest Bilder</button><button data-f="uncensored">Unzensiert</button><button data-f="qwen4">Qwen4</button>
         </div>
         <div id="catResults"><div class="empty">Lade die Modellliste von Strata …</div></div>
       </div>
@@ -275,7 +282,7 @@
           <div class="suite-update" id="suiteUpdate"><span class="muted">Prüfe auf neue Version …</span></div>
           <div id="versionInfo" class="muted">Prüfe Versionen …</div>
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
-            <button class="btn primary" id="btnUpdateAll">⟳ Alles aktualisieren</button>
+            <button class="btn primary" id="btnUpdateAll">Alles aktualisieren</button>
             <button class="btn" id="btnUpdateAddons2">Nur Agenten &amp; Plugins</button>
             <button class="btn" id="btnUpdateOc">Nur OpenCode (Agenten-Programm)</button>
             <button class="btn" id="btnUpdateStrata">Nur Strata (KI-Engine)</button>
@@ -309,7 +316,7 @@
             <label><input type="radio" name="vram" value="2048"> 2 GB</label><label><input type="radio" name="vram" value="3072"> 3 GB</label><label><input type="radio" name="vram" value="4096"> 4 GB</label>
           </div>
           <div class="os-linux" style="margin-top:12px">
-            <div class="vram-head"><b>Grafikspeicher jetzt</b> <span id="vramNow" class="muted">…</span> <button class="btn small ghost" id="btnVramRefresh">↻</button></div>
+            <div class="vram-head"><b>Grafikspeicher jetzt</b> <span id="vramNow" class="muted">…</span> <button class="btn small ghost" id="btnVramRefresh" title="Neu messen" aria-label="Grafikspeicher neu messen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></svg></button></div>
             <div class="vram-bar"><span id="vramBar"></span></div>
             <div id="vramProcs"></div>
             <p class="muted" style="margin:10px 0 4px"><b>Obergrenze für Strata</b> – so viel darf Strata höchstens belegen, egal wie viel beim Start frei ist. Der Rest bleibt für Desktop, Browser, Discord und Spiele. Weniger = etwas langsamer, aber dein PC friert nicht ein.</p>
@@ -323,10 +330,10 @@
         </div>
         <div class="card">
           <h3>Dienste &amp; Wartung</h3>
-          <button class="btn" id="btnAgentRestart">↻ Agent neu laden</button>
-          <button class="btn" id="btnRepair">🛠 Einrichtung prüfen / reparieren</button>
-          <button class="btn ghost no-server" id="btnOpenRoot">📁 Programmordner öffnen</button>
-          <button class="btn ghost no-server" id="btnTerminal">⌨ Terminal mit allen Werkzeugen</button>
+          <button class="btn" id="btnAgentRestart">Agent neu laden</button>
+          <button class="btn" id="btnRepair">Einrichtung prüfen / reparieren</button>
+          <button class="btn ghost no-server" id="btnOpenRoot">Programmordner öffnen</button>
+          <button class="btn ghost no-server" id="btnTerminal">Terminal mit allen Werkzeugen</button>
           <button class="btn ghost no-server" id="btnStrataUi">Strata-Monitor öffnen ↗</button>
           <button class="btn ghost" id="btnOcUi">OpenCode-Oberfläche öffnen ↗</button>
           <p class="muted" id="rootInfo"></p>
@@ -337,16 +344,18 @@
     </section>
   </main>
 </div>
+</div>
+</div>
 
 <div class="jobs" id="jobs"></div>
 
 <dialog id="dlg"><form method="dialog" id="dlgForm"><div id="dlgBody"></div><div class="dlg-actions" id="dlgActions"></div></form></dialog>
 
 <div class="shutdown-screen" id="shutdownScreen" hidden>
-  <div><img src="icon.svg" alt=""><h2 id="sdTitle">Fahre herunter …</h2><p id="sdStep"></p><button class="btn primary" id="btnServicesOn" hidden>▶ Dienste wieder starten</button></div>
+  <div><img src="icon.svg" alt=""><h2 id="sdTitle">Fahre herunter …</h2><p id="sdStep"></p><button class="btn primary" id="btnServicesOn" hidden>Dienste wieder starten</button></div>
 </div>
 
-<div class="lightbox" id="lightbox" hidden><img alt=""><div class="lb-bar"><button class="btn small no-server" id="lbFolder">📁 Ordner</button><button class="btn small" id="lbClose">✕ Schließen</button></div></div>
+<div class="lightbox" id="lightbox" hidden><img alt=""><div class="lb-bar"><button class="btn small no-server" id="lbFolder">Ordner öffnen</button><button class="btn small" id="lbClose">Schließen</button></div></div>
 <script src="kompat.js"></script>
 <script src="sheets.js"></script>
 <script src="app.js"></script>

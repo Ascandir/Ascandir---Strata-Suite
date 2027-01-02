@@ -2058,6 +2058,39 @@ async function ensureStrataModel(family, model, fromChat) {
   }
 }
 // Vermittler: /strata-proxy/v1/... -> Strata
+// ---- Denk-Tokens: Strata schickt Gedanken (reasoning_content) und Antwort (content) getrennt im Strom.
+// Die Suite zaehlt mit, was durch ihren Vermittler laeuft (ein Strom-Stueck ist bei Strata etwa ein Token).
+const gen = { streams: 0, mode: null, think: 0, write: 0, thinkMs: 0, lastThinkAt: 0, tail: '', marks: [], done: null, started: 0 };
+function genFeed(st, text) {
+  st.buf += text; const lines = st.buf.split('\n'); st.buf = lines.pop();
+  const now = Date.now();
+  for (const line of lines) {
+    if (!line.startsWith('data:')) continue;
+    const d = line.slice(5).trim(); if (!d || d === '[DONE]') continue;
+    let j; try { j = JSON.parse(d); } catch { continue; }
+    const delta = j && j.choices && j.choices[0] && j.choices[0].delta; if (!delta) continue;
+    const r = delta.reasoning_content != null ? delta.reasoning_content : delta.reasoning;
+    if (r) {
+      if (gen.mode === 'thinking' && gen.lastThinkAt) gen.thinkMs += Math.min(2000, now - gen.lastThinkAt);
+      gen.lastThinkAt = now; gen.think++; st.think++; gen.mode = 'thinking'; gen.marks.push([now, 1]);
+      gen.tail = (gen.tail + r).slice(-400);
+    }
+    if (delta.content) { gen.write++; st.write++; gen.mode = 'writing'; gen.lastThinkAt = 0; gen.marks.push([now, 0]); }
+  }
+  while (gen.marks.length && gen.marks[0][0] < now - 3000) gen.marks.shift();
+}
+function genStart() { if (!gen.streams) { Object.assign(gen, { mode: null, think: 0, write: 0, thinkMs: 0, lastThinkAt: 0, tail: '', marks: [], started: Date.now() }); } gen.streams++; return { buf: '', think: 0, write: 0 }; }
+function genEnd() {
+  gen.streams = Math.max(0, gen.streams - 1);
+  if (!gen.streams) { if (gen.think || gen.write) gen.done = { think: gen.think, write: gen.write, thinkSeconds: Math.round(gen.thinkMs / 100) / 10, at: Date.now() }; gen.mode = null; gen.marks = []; }
+}
+function genSnapshot() {
+  const now = Date.now(); const win = gen.marks.filter((m) => m[0] >= now - 2000);
+  const thinkRate = win.filter((m) => m[1]).length / 2, writeRate = win.filter((m) => !m[1]).length / 2;
+  const lastLine = gen.tail.replace(/\s+/g, ' ').trim().split(/(?<=[.!?:])\s+/).filter(Boolean).slice(-2).join(' ').slice(-180);
+  return { live: gen.streams > 0, mode: gen.mode, thinkTokens: gen.think, writeTokens: gen.write, thinkTps: thinkRate, writeTps: writeRate,
+    thinkSeconds: Math.round(gen.thinkMs / 100) / 10, thought: gen.mode === 'thinking' ? lastLine : '', done: gen.streams ? null : gen.done };
+}
 async function strataProxy(req, res, url) {
   const sub = url.pathname.replace(/^\/strata-proxy/, '') || '/';
   const list = (settings.chatModels || []).concat(settings.family ? [{ family: settings.family, model: settings.model }] : []);
@@ -2091,7 +2124,11 @@ async function strataProxy(req, res, url) {
   if (strataKey) headers.authorization = 'Bearer ' + strataKey;
   const up = http.request({ host: '127.0.0.1', port: settings.strataPort, path: sub + (url.search || ''), method: req.method, headers }, (r) => {
     const h = Object.assign({}, r.headers); delete h['content-length'];
-    res.writeHead(r.statusCode, h); r.pipe(res);
+    res.writeHead(r.statusCode, h);
+    if (!/event-stream/i.test(r.headers['content-type'] || '')) return r.pipe(res);
+    const st = genStart(); let ended = false; const fin = () => { if (!ended) { ended = true; genEnd(); } };
+    r.on('data', (d) => { if (!res.write(d)) { r.pause(); res.once('drain', () => r.resume()); } try { genFeed(st, d.toString('utf8')); } catch { } });
+    r.on('end', () => { fin(); res.end(); }); r.on('error', fin); res.on('close', fin);
   });
   up.on('error', (e) => { if (!res.headersSent) send(res, 502, { error: { message: 'Strata nicht erreichbar: ' + e.message, type: 'strata_unavailable' } }); else res.end(); });
   res.on('close', () => { if (!res.writableEnded) up.destroy(); });
@@ -2300,12 +2337,13 @@ async function tick() {
   strataState.starting = !!runningJob('Strata starten') || !!runningJob('Modell');
   strataState.stopping = !!runningJob('Strata beenden');
   strataState.pausedForImage = strataPausedForImage;
+  strataState.think = genSnapshot();
   broadcast({ type: 'strata', s: strataState });
 }
 setInterval(() => { tick().catch(() => { }); }, 250);
 
 // ------------------------------------------------------------------ HTTP
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 function send(res, code, obj) { const b = Buffer.from(JSON.stringify(obj)); res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'content-length': b.length, 'cache-control': 'no-store' }); res.end(b); }
 function body(req) { return new Promise((resolve) => { let b = ''; req.on('data', (d) => { b += d; if (b.length > 1e6) req.destroy(); }); req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch { resolve({}); } }); }); }
 function b64url(s) { return Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
