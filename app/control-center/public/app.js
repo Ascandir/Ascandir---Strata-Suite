@@ -63,6 +63,9 @@ function onStrata(s) {
 }
 $('#btnWarnStart').onclick = () => $('#btnStrata').click();
 // Nachrichten aus dem Chat (z. B. "Bildmodelle verwalten")
+function sendChatMode() { const fr = $('#chatFrame'); try { fr.contentWindow.postMessage({ type: 'strata-suite-mode', kind: state.kind === 'chat' ? 'chat' : 'project' }, '*'); } catch { } }
+$('#chatFrame').addEventListener('load', sendChatMode);
+window.addEventListener('message', (e) => { if (e.data && e.data.type === 'strata-suite' && e.data.ask === 'mode') sendChatMode(); });
 window.addEventListener('message', (e) => { const d = e.data; if (d && d.type === 'strata-suite' && d.open === 'models') { showView('models'); setTimeout(() => { const c = $('#imgCard'); if (c) c.scrollIntoView({ behavior: 'smooth' }); }, 300); } });
 // ------------------------------------------------------------------ Statusleiste im Chat: was macht Strata, was macht das Bild?
 const mmss = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
@@ -383,11 +386,13 @@ async function openProject(name, opts = {}) {
   $('#chatInfo').textContent = 'öffne …';
   ['#sessionSelect', '#btnNewSession', '#btnUpload', '#btnExplorer', '#btnPopout'].forEach((s) => $(s).disabled = false);
   $('#btnUpload').hidden = kind === 'chat'; ['#btnChatToProject', '#btnChatRename', '#btnChatDelete'].forEach((s) => $(s).hidden = kind !== 'chat');
+  ['#sessionSelect', '#btnNewSession'].forEach((s) => $(s).hidden = kind === 'chat');           // Chat = ein Gespräch; Projekte haben mehrere
   try {
     const r = await api('/api/projects/open', { name, kind, session: opts.session, fresh: !!opts.fresh });
     state.chatUrl = r.url; state.session = r.session;
     const fr = $('#chatFrame'); fr.hidden = false; $('#chatPlaceholder').hidden = true;
     if (fr.src !== r.url) fr.src = r.url;
+    sendChatMode();
     const p = kind === 'project' && state.projects.find((x) => x.name === name);
     $('#chatInfo').textContent = p && p.branch ? '⎇ ' + p.branch : '';
     if (kind === 'chat') setTimeout(loadChats, 20000);                 // Titel kommt nach der ersten Antwort

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.28.0
+- **Ein Chat = ein Gespräch:** Im Chat gibt es keine zweite Reiter-Leiste mehr. OpenCodes Sitzungs-Reiter und „Neue Sitzung“ sind bei Chats ausgeblendet – ein neues Gespräch beginnst du mit „Neuer Chat“ links. Alles, was am Chat hängt (Anpinnen, Gruppen, Umbenennen, „Als Projekt speichern“), bleibt wie gewohnt
+- **Projekte behalten mehrere Gespräche**, gewählt an einer Stelle: oben in der Suite-Leiste („Neues Gespräch“ und die Auswahl daneben). OpenCodes doppelte Reiter und der Start-Knopf sind weg, der Knopf für die Änderungs-Ansicht (Review) bleibt
+
 ## 1.27.0
 - **Chatfenster im neuen Design:** OpenCodes eigenes Chatfenster trägt jetzt die Farben und Schriften der Suite – Basalt-Lagen statt Grau, Grünspan statt Blau, Atkinson Hyperlegible Next im Text, Bricolage in Überschriften der Antworten
   - Deine Nachrichten stehen auf einem eigenen, grünlichen Grund

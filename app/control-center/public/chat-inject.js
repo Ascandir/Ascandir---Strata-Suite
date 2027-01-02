@@ -79,6 +79,7 @@
     .lbbar { display: flex; gap: 8px; }
     .tbtn { position: fixed; top: 10px; right: 56px; z-index: 2147482000; font-size: 12px; color: #c3c6bf; background: rgba(27,32,35,.92); border: 1px solid #30393d; border-radius: 6px; padding: 4px 10px; cursor: pointer; opacity: .85; display: inline-flex; align-items: center; gap: 6px; }
     .tbtn:hover { opacity: 1; }
+    .tbtn.low { top: 12px; right: 104px; }
     ${CARD_CSS}
   </style>
   <div class="pill" id="pill"><span class="dot"></span><span id="ptxt"></span></div>
@@ -232,6 +233,11 @@
   }
   new MutationObserver(() => { if (!chip.isConnected || chip.previousElementSibling === null) requestAnimationFrame(placeChip); }).observe(document.documentElement, { childList: true, subtree: true });
   setInterval(placeChip, 2000); loadImgModels();
+
+  // ---------------------------------------------------------------- Chat oder Projekt? (von der Suite gesetzt)
+  function setKind(k) { if (k !== 'chat' && k !== 'project') return; document.documentElement.dataset.suiteKind = k; const tb = $('tbtn'); if (tb) tb.classList.toggle('low', k === 'chat'); }
+  window.addEventListener('message', (e) => { const d = e.data; if (d && d.type === 'strata-suite-mode') setKind(d.kind); });
+  try { window.parent.postMessage({ type: 'strata-suite', ask: 'mode' }, '*'); } catch { }
 
   // ---------------------------------------------------------------- Strata-Hinweis
   function onStrata(s) {
