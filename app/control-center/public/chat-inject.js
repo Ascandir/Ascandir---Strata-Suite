@@ -242,6 +242,7 @@
   // ---------------------------------------------------------------- Strata-Hinweis
   function onStrata(s) {
     const p = $('pill'); let t = '', wait = false;
+    if (window.self !== window.top) { p.className = 'pill'; return; }   // in der Suite zeigt das Engine-Band oben dasselbe – nur im eigenen Tab anzeigen
     if (s.pausedForImage) { t = 'Strata macht Pause, solange das Bild entsteht'; wait = true; }
     else if (s.starting) { t = 'Strata startet … (1–3 Minuten)'; wait = true; }
     else if (s.up && (s.busy || (s.think && s.think.live))) {

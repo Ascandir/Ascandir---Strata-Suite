@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.29.2
+- Die Meldung „Strata denkt nach …“ oben im Chatfenster ist in der Suite weg – das Engine-Band zeigt dasselbe schon. Nur wenn du den Chat über ↗ in einem eigenen Tab öffnest (ohne Band), erscheint sie weiterhin
+
 ## 1.29.1
 - Tempo-Anzeige: dreistellige (und vierstellige) Zahlen laufen nicht mehr über „Token/s“ und „denkt nach“ – die Zahl hat eine eigene, feste Spalte, Text und Gedanke stehen sauber daneben
 
