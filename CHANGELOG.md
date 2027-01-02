@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.27.0
+- **Chatfenster im neuen Design:** OpenCodes eigenes Chatfenster trägt jetzt die Farben und Schriften der Suite – Basalt-Lagen statt Grau, Grünspan statt Blau, Atkinson Hyperlegible Next im Text, Bricolage in Überschriften der Antworten
+  - Deine Nachrichten stehen auf einem eigenen, grünlichen Grund
+  - Das Eingabefeld hat einen klar sichtbaren Rand und beim Schreiben einen grünen Fokus-Rahmen
+  - Sitzungs-Reiter, Werkzeug-Zeilen, Menüs, Bildlaufleisten und Links passen zum Rest der Suite
+  - Der Chat startet immer im dunklen Schema (stellst du in OpenCode selbst um, bleibt deine Wahl)
+- Knopf „Denkschritte“ und Bildmodell-Wahl im Chat mit eigenen Symbolen statt Emoji; Chat-Titel ohne Emoji
+
 ## 1.26.0
 - **Neues Design „Kernprobe“:** die ganze Suite neu gestaltet – Basalt-Schichten statt violetter Karten, ein Akzent (Grünspan) nur für Aktionen, eigene Schriften (Bricolage Grotesque für Überschriften, Atkinson Hyperlegible Next für Text – besonders gut lesbar, lokal mitgeliefert)
   - **Navigationsleiste links** statt der Reiter oben

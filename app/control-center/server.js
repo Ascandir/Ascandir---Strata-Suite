@@ -2778,6 +2778,8 @@ const chatProxy = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (req.method === 'GET' && url.pathname.startsWith('/bilder/')) return serveImage(url, res, req);
   if (url.pathname === '/__suite/kompat.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUBLIC, 'kompat.js')).pipe(res); }
+  if (url.pathname === '/__suite/theme.css') { res.writeHead(200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUBLIC, 'chat-theme.css')).pipe(res); }
+  if (/^\/__suite\/fonts\/[a-z-]+\.woff2$/.test(url.pathname)) { const f = path.join(PUBLIC, 'fonts', path.basename(url.pathname)); if (!exists(f)) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'max-age=604800' }); return fs.createReadStream(f).pipe(res); }
   if (url.pathname === '/__suite/inject.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUBLIC, 'chat-inject.js')).pipe(res); }
   if (url.pathname === '/__suite/image-status') return send(res, 200, imgState);
   if (url.pathname === '/__suite/image-cancel' && req.method === 'POST') { req.resume(); return send(res, 200, cancelImages()); }
@@ -2813,8 +2815,11 @@ const chatProxy = http.createServer((req, res) => {
       r.on('end', () => {
         let html = Buffer.concat(parts).toString('utf8');
         const tag = '<script src="/__suite/inject.js" defer></script>';
-        html = html.replace(/<head[^>]*>/i, (m) => m + '<script src="/__suite/kompat.js"></script>');
-        html = html.includes('</head>') ? html.replace('</head>', tag + '</head>') : html + tag;
+        // dunkles Schema vorgeben (einmalig - wer es in OpenCode umstellt, behaelt seine Wahl) und die Suite-Farben laden
+        const early = '<script>try{if(!localStorage.getItem("suite-scheme-set")){localStorage.setItem("opencode-color-scheme","dark");localStorage.setItem("suite-scheme-set","1")}}catch(e){}</script>';
+        html = html.replace(/<head[^>]*>/i, (m) => m + early + '<script src="/__suite/kompat.js"></script>');
+        const theme = '<link rel="stylesheet" href="/__suite/theme.css">';
+        html = html.includes('</head>') ? html.replace('</head>', theme + tag + '</head>') : html + theme + tag;
         const out = Buffer.from(html, 'utf8'); delete h['content-length']; h['content-length'] = out.length;
         res.writeHead(r.statusCode, h); res.end(out);
       });

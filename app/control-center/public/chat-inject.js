@@ -14,7 +14,7 @@
   } catch { }
 
   const CARD_CSS = `
-    * { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; font-family: "Atkinson Next", system-ui, -apple-system, "Segoe UI", sans-serif; }
     .card { width: min(260px, 100%); border-radius: 20px; padding: 3px; margin: 10px 0 4px;
       background: conic-gradient(from var(--a, 0deg), #5db9a5, #2f5a52, #74cab7, #5db9a5); animation: spin 3s linear infinite, pop .35s cubic-bezier(.2,.8,.2,1); }
     .card.done { animation: none; background: #5db9a5; }
@@ -53,7 +53,7 @@
   const host = document.createElement('div'); host.id = 'strata-suite-layer';
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
-    * { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; font-family: "Atkinson Next", system-ui, -apple-system, "Segoe UI", sans-serif; }
     .pill { position: fixed; top: 10px; left: 50%; transform: translateX(-50%) translateY(-6px); opacity: 0; pointer-events: none; z-index: 2147483000;
       display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-size: 12.5px; color: #e8e4d9;
       background: rgba(27,32,35,.96); border: 1px solid rgba(93,185,165,.35); backdrop-filter: blur(8px); box-shadow: 0 6px 24px rgba(0,0,0,.35); transition: all .25s; }
@@ -77,14 +77,14 @@
     .lb img { max-width: 95vw; max-height: 88vh; border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.6); cursor: default; }
     .lb a, .lb button { color: #e8e4d9; background: #2c3438; border: 1px solid #435055; border-radius: 8px; padding: 6px 12px; font-size: 13px; text-decoration: none; cursor: pointer; }
     .lbbar { display: flex; gap: 8px; }
-    .tbtn { position: fixed; top: 10px; right: 56px; z-index: 2147482000; font-size: 12px; color: #c3c6bf; background: rgba(27,32,35,.92); border: 1px solid #30393d; border-radius: 999px; padding: 4px 11px; cursor: pointer; opacity: .75; }
+    .tbtn { position: fixed; top: 10px; right: 56px; z-index: 2147482000; font-size: 12px; color: #c3c6bf; background: rgba(27,32,35,.92); border: 1px solid #30393d; border-radius: 6px; padding: 4px 10px; cursor: pointer; opacity: .85; display: inline-flex; align-items: center; gap: 6px; }
     .tbtn:hover { opacity: 1; }
     ${CARD_CSS}
   </style>
   <div class="pill" id="pill"><span class="dot"></span><span id="ptxt"></span></div>
-  <button class="tbtn" id="tbtn" title="Was hat das Modell gedacht?">🧠 Denkschritte</button>
+  <button class="tbtn" id="tbtn" title="Was hat das Modell gedacht?"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.5a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.3 1.1 2.2h5c0-.9.5-1.7 1.1-2.2A6 6 0 0 0 12 4.5zM10 20.5h4"/></svg><span>Denkschritte</span></button>
   <div class="float" id="float">${CARD_HTML}</div>
-  <div class="drawer" id="drawer"><div class="dh"><span>🧠 Denkschritte</span><button id="dx" title="Schließen">✕</button></div><div class="db" id="db"></div></div>
+  <div class="drawer" id="drawer"><div class="dh"><span>Denkschritte</span><button id="dx" title="Schließen" aria-label="Schließen">✕</button></div><div class="db" id="db"></div></div>
   <div class="lb" id="lb"><img id="lbimg" alt=""><div class="lbbar"><a id="lbdl" download>⬇ Speichern</a><button id="lbx">✕ Schließen</button></div></div>`;
   (document.body || document.documentElement).appendChild(host);
   const $ = (id) => root.getElementById(id);
@@ -193,13 +193,14 @@
     .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .menu { position: fixed; min-width: 240px; background: #1b2023; color: #e8e4d9; border: 1px solid #30393d; border-radius: 12px; padding: 6px; box-shadow: 0 12px 34px rgba(0,0,0,.45); display: none; z-index: 100; }
     .menu.on { display: block; }
-    .h { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #959e9d; padding: 6px 8px 4px; }
+    .h { font-size: 12px; font-weight: 600; color: #959e9d; padding: 6px 8px 4px; }
+    .ic { display: inline-flex; }
     .it { padding: 7px 9px; border-radius: 8px; cursor: pointer; font-size: 13px; display: flex; justify-content: space-between; gap: 10px; align-items: center; }
     .it:hover { background: #2c3438; } .it.on { background: #2c3438; }
     .tag { font-size: 11px; color: #959e9d; } .tag.u { color: #d8a0c4; }
     hr { border: 0; border-top: 1px solid #30393d; margin: 5px 0; }
     .more { color: #74cab7; }
-  </style><button class="b" type="button" title="Bildmodell wählen"><span>🎨</span><span class="lbl">Bild</span><span>▾</span></button><div class="menu"></div>`;
+  </style><button class="b" type="button" title="Bildmodell wählen"><span class="ic"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m20.5 16-5-5-9 8.5"/></svg></span><span class="lbl">Bild</span><span class="cv">▾</span></button><div class="menu"></div>`;
   let imgModels = null;
   async function loadImgModels() { try { imgModels = await (await fetch('/__suite/image-models')).json(); } catch { imgModels = null; } renderChip(); }
   function renderChip() {

@@ -1,0 +1,85 @@
+/* Strata Suite – OpenCode-Chatfenster im Design „Kernprobe"
+   Färbt OpenCodes eigene Bausteine um: die Grau-Skala wird zu den Basalt-Lagen, die Blau-Skala zu Grünspan.
+   Dazu die Schriften der Suite. Nur Farben, Schrift und ein paar Maße – OpenCodes Aufbau bleibt unangetastet. */
+
+@font-face { font-family: "Bricolage"; src: url("/__suite/fonts/bricolage.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Atkinson Next"; src: url("/__suite/fonts/atkinson.woff2") format("woff2"); font-weight: 200 800; font-style: normal; font-display: swap; }
+@font-face { font-family: "Atkinson Next"; src: url("/__suite/fonts/atkinson-italic.woff2") format("woff2"); font-weight: 200 800; font-style: italic; font-display: swap; }
+
+html[data-color-scheme], html[data-color-scheme][data-theme] {
+  color-scheme: dark;
+  /* Lagen: Grau-Skala → Basalt (1200 = tiefster Grund … 50 = hellste Schrift) */
+  --v2-grey-1200: #111517; --v2-grey-1100: #15191b; --v2-grey-1000: #1b2023; --v2-grey-900: #232a2d; --v2-grey-800: #2c3438;
+  --v2-grey-700: #435055; --v2-grey-600: #6b7a7f; --v2-grey-500: #959e9d; --v2-grey-400: #b4b9b3; --v2-grey-300: #c9cbc3;
+  --v2-grey-200: #dcd9cf; --v2-grey-100: #e8e4d9; --v2-grey-50: #f3f0e8;
+  /* Akzent: Blau-Skala → Grünspan */
+  --v2-blue-100: #e1f3ee; --v2-blue-200: #c2e7dd; --v2-blue-300: #9fd8ca; --v2-blue-400: #74cab7; --v2-blue-500: #5db9a5; --v2-blue-600: #2b7264;
+  --v2-blue-700: #26665a; --v2-blue-800: #215a4f; --v2-blue-900: #1c4c43; --v2-blue-1000: #183f38; --v2-blue-1100: #15342f; --v2-blue-1200: #1d3430;
+
+  /* Bedeutungen (dunkel) fest setzen – unabhängig davon, ob OpenCode gerade hell oder dunkel denkt */
+  --v2-background-bg-deep: var(--v2-grey-1200); --v2-background-bg-base: var(--v2-grey-1100); --v2-background-bg-layer-01: var(--v2-grey-1000);
+  --v2-background-bg-layer-02: var(--v2-grey-900); --v2-background-bg-layer-03: var(--v2-grey-800); --v2-background-bg-contrast: var(--v2-grey-700);
+  --v2-background-bg-accent: var(--v2-blue-600); --v2-background-bg-button-neutral: var(--v2-grey-900);
+  --v2-text-text-base: var(--v2-grey-100); --v2-text-text-muted: var(--v2-grey-500); --v2-text-text-faint: #7a8685; --v2-text-text-contrast: var(--v2-grey-50);
+  --v2-text-text-accent: var(--v2-blue-400); --v2-text-text-accent-hover: var(--v2-blue-300); --v2-text-text-code-accent: var(--v2-blue-400);
+  --v2-icon-icon-base: #c3c6bf; --v2-icon-icon-muted: var(--v2-grey-500); --v2-icon-icon-accent: var(--v2-blue-400); --v2-icon-icon-accent-hover: var(--v2-blue-300); --v2-icon-icon-contrast: var(--v2-grey-100);
+  --v2-border-border-base: #30393d; --v2-border-border-muted: #262e31; --v2-border-border-strong: #435055; --v2-border-border-focus: var(--v2-blue-500);
+  --v2-state-fg-success: #8cca8f; --v2-state-fg-warning: #dea844; --v2-state-fg-danger: #e86d5f; --v2-state-fg-info: #94b8da;
+  --v2-state-bg-success: #1c2e21; --v2-state-bg-warning: #332a17; --v2-state-bg-danger: #3a211e; --v2-state-bg-info: #1d2a36;
+  --v2-font-family-sans: "Atkinson Next", "Segoe UI", system-ui, sans-serif;
+
+  /* ältere OpenCode-Farben (Sitzungsansicht, Werkzeug-Zeilen, Eingabe) */
+  --background-base: #15191b; --background-weak: #1b2023; --background-strong: #111517; --background-stronger: #1b2023;
+  --surface-base: #1b2023; --surface-base-hover: #232a2d; --surface-base-active: #2c3438; --surface-base-interactive-active: #1d3430;
+  --surface-inset-base: #111517; --surface-inset-base-hover: #15191b; --surface-inset-strong: #0e1113; --surface-inset-strong-hover: #111517;
+  --surface-raised-base: #1b2023; --surface-raised-base-hover: #232a2d; --surface-raised-base-active: #2c3438;
+  --surface-raised-strong: #232a2d; --surface-raised-strong-hover: #2c3438; --surface-raised-stronger: #2c3438; --surface-raised-stronger-hover: #343e42; --surface-raised-stronger-non-alpha: #2c3438;
+  --surface-float-base: #2c3438; --surface-float-base-hover: #343e42;
+  --surface-brand-base: #5db9a5; --surface-brand-hover: #74cab7; --surface-interactive-base: #1d3430;
+  --text-strong: #e8e4d9; --text-stronger: #f3f0e8; --text-base: #c3c6bf; --text-weak: #959e9d; --text-weaker: #7a8685;
+  --text-interactive-base: #74cab7; --text-on-brand-base: #0c201c;
+  --button-primary-base: #5db9a5;
+  --border-base: #435055; --border-weak-base: #30393d; --border-selected: #5db9a5;
+  --border-strong-base: #435055; --border-strong-hover: #566469; --border-strong-active: #66757a; --border-strong-selected: #5db9a5; --border-strong-focus: #5db9a5; --border-strong-disabled: #30393d;
+  --border-interactive-base: #5db9a5;
+  --icon-base: #959e9d; --icon-strong-base: #c3c6bf; --icon-strong-hover: #e8e4d9; --icon-strong-active: #e8e4d9; --icon-strong-selected: #74cab7; --icon-strong-focus: #74cab7; --icon-strong-disabled: #435055;
+  --icon-brand-base: #5db9a5; --icon-interactive-base: #74cab7;
+  --font-family-sans: "Atkinson Next", "Segoe UI", system-ui, sans-serif;
+
+  background-color: #111517 !important;
+}
+html[data-color-scheme] body { font-family: "Atkinson Next", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+html[data-color-scheme] ::selection { background: #1d3430; }
+
+/* Überschriften in Antworten: die Überschriften-Schrift der Suite */
+html[data-color-scheme] [data-component="markdown"] :is(h1, h2, h3, h4),
+html[data-color-scheme] .markdown :is(h1, h2, h3, h4),
+html[data-color-scheme] [data-slot="session-title"], html[data-color-scheme] [data-component="session-title"] {
+  font-family: "Bricolage", "Atkinson Next", sans-serif; letter-spacing: -.01em;
+}
+/* Fließtext in Antworten etwas ruhiger setzen */
+html[data-color-scheme] [data-component="markdown"] { line-height: 1.6; }
+html[data-color-scheme] [data-component="markdown"] a { color: #74cab7; text-underline-offset: 2px; }
+html[data-color-scheme] [data-component="markdown"] :not(pre) > code { background: #232a2d; border-radius: 4px; padding: 0 4px; }
+
+/* Bildlaufleisten wie in der Suite */
+html[data-color-scheme] ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-color-scheme] ::-webkit-scrollbar-thumb { background: #2c3438; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+html[data-color-scheme] ::-webkit-scrollbar-track { background: transparent; }
+html[data-color-scheme] :focus-visible { outline-color: #5db9a5; }
+
+/* Titelleiste mit den Sitzungs-Reitern: eine Lage (Schiefer) mit Haarlinie */
+html[data-color-scheme] [data-component="titlebar-v2"] { background: #15191b !important; border-bottom: 1px solid #30393d; }
+
+/* Eigene Nachrichten: Auswahl-Grund, damit sie sich ohne Farbe allein durch Lage und Ausrichtung abheben */
+html[data-color-scheme] [data-slot="user-message-body"] { background: #1d3430 !important; border: 1px solid #2f5a52 !important; border-radius: 12px !important; }
+html[data-color-scheme] [data-slot="user-message-text"] { color: #e8e4d9; }
+
+/* Werkzeug-Zeilen (Bild malen, Dateien lesen …) ruhig in der ersten Lage */
+html[data-color-scheme] [data-component="tool-part-wrapper"] [data-component="card"] { background: #1b2023; border-color: #30393d; }
+
+/* Eingabefeld: klar sichtbarer Rand (≥ 3:1), Fokus als Grünspan-Rand */
+html[data-color-scheme] form[data-component="prompt-input-v2"] { background: #1b2023 !important; box-shadow: inset 0 0 0 1px #66757a !important; border-radius: 12px !important; }
+html[data-color-scheme] form[data-component="prompt-input-v2"]:focus-within { box-shadow: inset 0 0 0 2px #5db9a5 !important; }
+html[data-color-scheme] [data-component="prompt-input"] { font-size: 15px; line-height: 1.55; }
+html[data-color-scheme] [data-component="prompt-input"]:empty::before { color: #7a8685; }

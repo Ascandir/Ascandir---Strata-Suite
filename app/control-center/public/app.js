@@ -85,13 +85,13 @@ function onImage(s) {
   if (!s || s.state === 'idle') return;
   state.img = s; state.imgHidden = false; renderImage();
   clearInterval(imgTimer); if (!/done|error/.test(s.state)) imgTimer = setInterval(renderImage, 1000);
-  if (s.state === 'done') toast('🎨 Bild fertig');
+  if (s.state === 'done') toast('Bild fertig');
 }
 $('#btnImgCancel').onclick = () => api('/api/images/cancel', {}).then((r) => toast(r.cancelled ? 'Bilderstellung abgebrochen' : 'Es lief gerade nichts')).catch((e) => toast(e.message, true));
 function renderImgRunning() {
   const s = state.img; const run = s && !/done|error|idle/.test(s.state);
   $('#imgRunning').hidden = !run;
-  if (run) $('#imgRunningTxt').textContent = `🎨 ${s.model || 'Bild'} läuft${s.steps ? ` · Schritt ${s.step}/${s.steps}` : ''}${s.queued ? ` · ${s.queued} weitere warten` : ''}`;
+  if (run) $('#imgRunningTxt').textContent = `${s.model || 'Bild'} läuft${s.steps ? ` · Schritt ${s.step}/${s.steps}` : ''}${s.queued ? ` · ${s.queued} weitere warten` : ''}`;
 }
 function renderImage() {
   renderImgRunning();
@@ -185,7 +185,7 @@ function connectLive() {
     else if (m.type === 'network-changed') { if (state.view === 'settings') loadNetwork(); }
     else if (m.type === 'projects-changed') { loadProjects().then(() => { if (state.view === 'github') renderRepos(); }); }
     else if (m.type === 'catalog-changed') { loadCatalog(); loadAgents(); }
-    else if (m.type === 'image-model') { if (state.view === 'models') loadImages(); toast('🎨 Bildmodell: ' + m.label); }
+    else if (m.type === 'image-model') { if (state.view === 'models') loadImages(); toast('Bildmodell: ' + m.label); }
     else if (m.type === 'image') { onImage(m.s); if (m.s && m.s.state === 'done' && state.view === 'models') loadImages(); }
     else if (m.type === 'models-changed') { loadInfo(); if (state.view === 'models') { loadModels(); loadStrataCatalog(true); } }
     else if (m.type === 'shutdown') onShutdownStep(m.step, m.mode);
@@ -328,7 +328,7 @@ function chatMenu(e, name) {
   const groups = state.chatGroups || [];
   const setMeta = (b) => api('/api/chats/meta', Object.assign({ name }, b)).then(loadChats).catch((er) => toast(er.message, true));
   ctxMenu(e, [
-    { label: '💬 Öffnen', fn: () => openProject(name, { kind: 'chat' }) },
+    { label: 'Öffnen', fn: () => openProject(name, { kind: 'chat' }) },
     { label: c.pinned ? '📌 Lösen' : '📌 Anpinnen', fn: () => setMeta({ pinned: !c.pinned }) },
     { label: '📁 In Gruppe verschieben', sub: groups.filter((g) => g !== c.group).map((g) => ({ label: esc(g), fn: () => setMeta({ group: g }) }))
       .concat(groups.length ? ['-'] : [], [{ label: 'Neue Gruppe …', fn: async () => { const g = await askGroupName('Neue Gruppe'); if (g) setMeta({ group: g }); } }], c.group ? [{ label: 'Aus der Gruppe nehmen', fn: () => setMeta({ group: '' }) }] : []) },
@@ -360,7 +360,7 @@ $('#btnChatRename').onclick = async () => {
   const v = await dialog(`<h2>Chat umbenennen</h2><label>Name<input id="crName" value="${esc(chatTitle(state.current))}"></label>`, [['Abbrechen', ''], ['Speichern', 'ok', 'primary']]);
   if (v !== 'ok') return;
   await api('/api/chats/rename', { name: state.current, title: $('#crName').value }).catch((e) => toast(e.message, true));
-  await loadChats(); $('#chatProject').textContent = '💬 ' + chatTitle(state.current);
+  await loadChats(); $('#chatProject').textContent = chatTitle(state.current);
 };
 $('#btnChatDelete').onclick = () => deleteChatAsk(state.current);
 $('#btnChatToProject').onclick = async () => {
@@ -379,7 +379,7 @@ async function openProject(name, opts = {}) {
   showView('chat');
   const kind = opts.kind === 'chat' ? 'chat' : 'project';
   state.current = name; state.kind = kind; renderProjects(); renderChats(); renderActivity();
-  $('#chatProject').textContent = kind === 'chat' ? '💬 ' + chatTitle(name) : name;
+  $('#chatProject').textContent = kind === 'chat' ? chatTitle(name) : name;
   $('#chatInfo').textContent = 'öffne …';
   ['#sessionSelect', '#btnNewSession', '#btnUpload', '#btnExplorer', '#btnPopout'].forEach((s) => $(s).disabled = false);
   $('#btnUpload').hidden = kind === 'chat'; ['#btnChatToProject', '#btnChatRename', '#btnChatDelete'].forEach((s) => $(s).hidden = kind !== 'chat');
