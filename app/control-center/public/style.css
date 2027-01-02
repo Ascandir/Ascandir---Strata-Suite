@@ -72,19 +72,25 @@ kbd { background: var(--s2); border: 1px solid var(--line-2); border-bottom-widt
 .rail .rail-off:hover { background: var(--bad-soft); color: var(--bad); }
 
 /* ---- Engine-Band oben: Strata-Zustand, Tempo und der Verlauf als Sediment-Linie */
-.engine { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: var(--sp-5); padding: var(--sp-3) var(--sp-5) 30px; background: var(--s1); border-bottom: 1px solid var(--line); }
-.engine-status { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-5); min-width: 0; }
+.engine { position: relative; display: grid; grid-template-columns: minmax(280px, 1fr) 380px auto auto; align-items: center; gap: var(--sp-5); padding: var(--sp-3) var(--sp-5) 30px; background: var(--s1); border-bottom: 1px solid var(--line); }
+.engine-status { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 3px var(--sp-5); min-width: 0; overflow: hidden; }
+.engine-status .chip:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+.engine-status .chip { flex: none; } .engine-status .chip:nth-child(2) { min-width: 0; }
+.engine-status .chip b { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); white-space: nowrap; }
 .chip b { color: var(--ink); font-weight: 600; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); } .dot.warn { background: var(--warn); }
 .dot.busy { background: var(--accent-hi); animation: breathe 1.4s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .35; } }
-.engine-rate { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 8px; align-items: baseline; }
-.rate-num { grid-row: 1 / 3; font-family: var(--f-display); font-size: 34px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; min-width: 2ch; text-align: right; }
-.rate-unit { font-size: 12.5px; color: var(--muted); align-self: end; }
-.phase { font-size: 12.5px; color: var(--accent-hi); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: start; }
-.engine-stats { display: grid; grid-template-columns: repeat(5, auto); gap: 0 var(--sp-4); margin: 0; }
+/* feste Maße: Zahl, Einheit und Gedanke dürfen die Nachbarn nie verschieben */
+.engine-rate { display: grid; grid-template-columns: 5ch minmax(0, 1fr); grid-template-rows: auto auto 18px; column-gap: 8px; align-items: baseline; width: 380px; }
+.rate-num { grid-row: 1 / 3; font-family: var(--f-display); font-size: 34px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; text-align: right; white-space: nowrap; }
+.rate-unit { font-size: 12.5px; color: var(--muted); align-self: end; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.think-count { color: var(--think); font-variant-numeric: tabular-nums; }
+.phase { font-size: 12.5px; color: var(--accent-hi); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: start; }
+.engine-stats { display: grid; grid-template-columns: repeat(4, 78px); gap: 0 var(--sp-3); margin: 0; }
+.engine-stats dd { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .engine-stats div { display: flex; flex-direction: column; }
 .engine-stats dt { font-size: 12px; color: var(--muted); }
 .engine-stats dd { margin: 0; font-size: 13.5px; font-variant-numeric: tabular-nums; }
@@ -93,7 +99,8 @@ kbd { background: var(--s2); border: 1px solid var(--line-2); border-bottom-widt
 
 /* Denken: Gedanken-Zeile unter dem Tempo, gedämpfter Ton statt Akzent */
 .engine-rate { position: relative; }
-.thought { grid-column: 1 / -1; max-width: 440px; font-size: 12.5px; font-style: italic; color: var(--think); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.thought[hidden] { display: block !important; visibility: hidden; }
+.thought { grid-column: 1 / -1; grid-row: 3; min-width: 0; width: 100%; font-size: 12.5px; font-style: italic; color: var(--think); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
 body.is-thinking .phase { color: var(--think); }
 body.is-thinking .rate-num { color: var(--think); }
 
@@ -468,20 +475,22 @@ body[data-os="linux"] .os-win, body:not([data-os="linux"]) .os-linux { display: 
 body:not([data-server]) .only-server, body[data-server] .no-server { display: none !important; }
 
 /* ================================================================ Kleinere Fenster */
-@media (max-width: 1280px) { .engine-stats { display: none; } }
+@media (max-width: 1560px) { .engine-stats { display: none; } }
 @media (max-width: 1000px) {
+  .engine-rate { width: 300px; }
   .shell { grid-template-columns: 64px minmax(0, 1fr); }
   .rail button span, .rail-brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .side { width: 250px; }
   .view { padding: var(--sp-5) var(--sp-5) var(--sp-7); }
-  .engine { grid-template-columns: minmax(0, 1fr) auto auto; padding-left: var(--sp-4); padding-right: var(--sp-4); }
+  .engine { grid-template-columns: minmax(0, 1fr) 300px auto; padding-left: var(--sp-4); padding-right: var(--sp-4); }
   .chars { flex-direction: column; } .char-list { width: auto; flex-direction: row; overflow-x: auto; padding-bottom: 0; }
 }
 @media (max-width: 720px) {
   body[data-view="chat"] .side { display: none; }
   .engine { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-3) 26px; }
   .engine-status { grid-column: 1 / -1; gap: 2px var(--sp-4); }
-  .engine-rate { grid-column: 1; justify-self: start; }
+  .engine-rate { grid-column: 1; justify-self: start; width: auto; grid-template-rows: auto auto; }
+  .thought { display: none !important; }
   .engine-actions { grid-column: 2; }
   .strata-btn { min-width: 0; }
   .view { padding: var(--sp-4) var(--sp-3) var(--sp-7); }

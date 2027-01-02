@@ -27,14 +27,13 @@
   <header class="engine" id="meter">
     <div class="engine-status" id="statusChips"></div>
     <div class="engine-rate" title="Wie schnell Strata gerade schreibt">
-      <span class="rate-num" id="mTps">0</span><span class="rate-unit">Token/s</span>
+      <span class="rate-num" id="mTps">0</span><span class="rate-unit">Token/s <span class="think-count" id="mThink" title="Tokens, mit denen das Modell nachdenkt, bevor es antwortet (gezählt in der Suite)"></span></span>
       <span class="phase" id="mPhase">–</span>
       <span class="thought" id="mThought" hidden></span>
     </div>
     <dl class="engine-stats meter-grid">
       <div><dt>geschrieben</dt><dd id="mGen">–</dd></div>
       <div><dt>Ø Tempo</dt><dd id="mMean">–</dd></div>
-      <div title="Tokens, mit denen das Modell nachdenkt, bevor es antwortet (gezählt in der Suite)"><dt>gedacht</dt><dd id="mThink">–</dd></div>
       <div><dt>Prompt</dt><dd id="mPrompt">–</dd></div>
       <div><dt>Dauer</dt><dd id="mElapsed">–</dd></div>
     </dl>

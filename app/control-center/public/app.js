@@ -43,12 +43,16 @@ function onStrata(s) {
   const own = thinking ? th.thinkTps : th.live && th.mode === 'writing' ? th.writeTps : 0;
   const tps = busy && s.tokens_per_s ? s.tokens_per_s : own || 0;            // Stratas eigene Messung, sonst die der Suite
   spark.push({ v: tps, t: thinking }); if (spark.length > SPARK_N) spark.shift();
-  $('#mTps').textContent = busy || th.live ? (tps ? tps.toFixed(1) : '…') : '0';
+  // ruhige Anzeige: geglaettet (die Rohwerte kommen 4x pro Sekunde) und ganze Zahlen
+  state.tpsSmooth = tps ? (state.tpsSmooth ? state.tpsSmooth * .7 + tps * .3 : tps) : 0;
+  const shown = busy || th.live ? (state.tpsSmooth ? String(Math.round(state.tpsSmooth)) : '…') : '0';
+  if ($('#mTps').textContent !== shown && (!state.tpsShownAt || Date.now() - state.tpsShownAt > 450 || shown === '0' || shown === '…')) { $('#mTps').textContent = shown; state.tpsShownAt = Date.now(); }
   $('#mPhase').textContent = s.starting ? 'startet …' : !s.up ? (s.auth ? 'kein Zugriff (API-Key)' : 'Strata aus') : thinking ? 'denkt nach' : th.live && th.mode === 'writing' ? 'schreibt die Antwort' : busy ? phaseDe(s.phase, s.tool) : (s.queued ? `${s.queued} wartend` : 'bereit');
   document.body.classList.toggle('is-thinking', !!thinking);
   $('#mThought').hidden = !(thinking && th.thought); if (thinking && th.thought) { const t = th.thought.length > 90 ? th.thought.slice(-90).replace(/^\S*\s/, '') : th.thought; $('#mThought').textContent = '„…' + t + '“'; }
   const tk = th.live ? th : th.done;
-  $('#mThink').textContent = tk && tk.thinkTokens != null ? `≈ ${fmt(tk.thinkTokens)}${tk.thinkSeconds ? ' · ' + tk.thinkSeconds.toFixed(0) + ' s' : ''}` : tk && tk.think != null ? `≈ ${fmt(tk.think)}${tk.thinkSeconds ? ' · ' + tk.thinkSeconds.toFixed(0) + ' s' : ''}` : '–';
+  const tn = tk ? (tk.thinkTokens != null ? tk.thinkTokens : tk.think) : null;
+  $('#mThink').textContent = tn ? `· ≈ ${fmt(tn)} gedacht${tk.thinkSeconds ? ' in ' + tk.thinkSeconds.toFixed(0) + ' s' : ''}` : '';
   if (busy) {
     $('#mGen').textContent = fmt(s.generated) + (s.max_tokens ? ' / ' + fmt(s.max_tokens) : '');
     $('#mPrompt').textContent = fmt(s.prompt_tokens);
@@ -170,7 +174,7 @@ function renderStatusChips() {
   const strataDot = !s.up ? 'bad' : s.busy ? 'busy' : 'ok';
   $('#statusChips').innerHTML =
     `<span class="chip" title="KI-Engine"><span class="dot ${strataDot}"></span>Strata ${s.up ? (s.busy ? 'arbeitet' : 'bereit') : 'aus'}</span>` +
-    `<span class="chip" title="Aktives Modell">Modell <b>${esc(st && st.model ? st.family + ' ' + st.model : 'keins')}</b></span>` +
+    `<span class="chip" title="Aktives Modell: ${esc(st && st.model ? st.family + ' ' + st.model : 'keins')}">Modell <b>${esc(st && st.model ? st.family + ' ' + st.model : 'keins')}</b></span>` +
     `<span class="chip" title="Agenten-Server (OpenCode)"><span class="dot ${state.ocUp ? 'ok' : 'warn'}"></span>Agent ${state.ocUp ? 'bereit' : 'startet …'}</span>`;
 }
 

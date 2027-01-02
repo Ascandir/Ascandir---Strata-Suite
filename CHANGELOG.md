@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.28.1
+- **Engine-Band springt nicht mehr:** Tempo, Denk-Zeile und Status haben jetzt feste Plätze – ein langer Gedanke verschiebt nichts mehr, „Agent bereit“ bleibt, wo es ist
+- Das Tempo wird geglättet und als ganze Zahl gezeigt (statt viermal pro Sekunde mit Nachkommastelle zu flackern)
+- „≈ … gedacht in … s“ steht jetzt direkt neben dem Tempo und ist damit auch in schmaleren Fenstern immer zu sehen
+- Status in zwei festen Zeilen: oben Strata und Agent, darunter das Modell (lange Namen werden mit „…“ gekürzt, der volle Name steht im Tooltip)
+
 ## 1.28.0
 - **Ein Chat = ein Gespräch:** Im Chat gibt es keine zweite Reiter-Leiste mehr. OpenCodes Sitzungs-Reiter und „Neue Sitzung“ sind bei Chats ausgeblendet – ein neues Gespräch beginnst du mit „Neuer Chat“ links. Alles, was am Chat hängt (Anpinnen, Gruppen, Umbenennen, „Als Projekt speichern“), bleibt wie gewohnt
 - **Projekte behalten mehrere Gespräche**, gewählt an einer Stelle: oben in der Suite-Leiste („Neues Gespräch“ und die Auswahl daneben). OpenCodes doppelte Reiter und der Start-Knopf sind weg, der Knopf für die Änderungs-Ansicht (Review) bleibt
