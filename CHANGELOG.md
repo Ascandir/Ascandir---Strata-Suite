@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.29.0
+- **Charaktere importieren** – Knopf „Importieren“ im Reiter Charaktere, Feld für Feld und ohne KI-Raten:
+  - **D&D 5e:** Foundry-VTT-Export eines dnd5e-Charakters (Rechtsklick auf den Charakter → „Daten exportieren“), z. B. gebaut mit dem Ascandir Character Creator. Attribute, geübte Rettungswürfe, Fertigkeiten inkl. Expertise, Klassen mit Stufen und Unterklasse, Spezies, Hintergrund, TP, Bewegung, Waffen mit Meisterschaft, Zauber und Zauberplätze, Klassen- und Spezies-Merkmale, Talente (inkl. Herkunftstalent), Ausrüstung, Geld, Sprachen, Persönlichkeit, Hintergrundgeschichte und Aussehen
+  - **Pathfinder 1e:** Path-Companion-JSON. RK (mit Berührung/auf dem falschen Fuß), Rettungswürfe, KMB/KMV, Initiative und alle Fertigkeiten kommen exakt so heraus wie in Path Companion
+  - **Pathfinder 2e:** Pathbuilder-JSON („Export JSON“). Geübtheiten, Wissensfertigkeiten, RK, TP, Angriffe, Zauber und Fokuszauber, Talente nach Art sortiert, Ausrüstung
+  - Gibt es den Charakter schon, wählst du: als neuen anlegen oder ersetzen (Bilder und Bildbeschreibung bleiben)
+- **Auch im Chat:** Häng die Datei an und sag „nimm den in meine Charaktere auf“ – das neue Werkzeug `charakter_importieren` übernimmt sie genauso exakt. Bei Text oder Screenshots trägt der Agent Abschnitt für Abschnitt ein und sagt dir danach, was fehlt
+
 ## 1.28.1
 - **Engine-Band springt nicht mehr:** Tempo, Denk-Zeile und Status haben jetzt feste Plätze – ein langer Gedanke verschiebt nichts mehr, „Agent bereit“ bleibt, wo es ist
 - Das Tempo wird geglättet und als ganze Zahl gezeigt (statt viermal pro Sekunde mit Nachkommastelle zu flackern)

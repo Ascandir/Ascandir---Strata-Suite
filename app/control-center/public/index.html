@@ -123,7 +123,7 @@
 
     <section class="view" id="view-chars">
       <div class="view-head"><h2>Charaktere</h2><span class="muted">Referenzbilder, Aussehen und Charakterbogen – der Chat kennt sie auch („mal Magnus in der Taverne“, „wie hoch ist Magnus' RK?“)</span>
-        <input class="search" id="charSearch" placeholder="Suchen …"><button class="btn primary" id="btnCharNew">Neuer Charakter</button></div>
+        <input class="search" id="charSearch" placeholder="Suchen …" aria-label="Charaktere durchsuchen"><button class="btn" id="btnCharImport" title="Foundry-Export (D&amp;D 5e), Path Companion (PF1) oder Pathbuilder (PF2)">Importieren</button><input type="file" id="charImportFile" accept=".json,application/json" hidden><button class="btn primary" id="btnCharNew">Neuer Charakter</button></div>
       <div class="chars">
         <div class="char-list" id="charCards"></div>
         <div class="char-edit" id="charEdit"><div class="empty">Wähle links einen Charakter oder leg einen neuen an.</div></div>

@@ -1360,7 +1360,7 @@ Wenn Tim ein Bild haben will („mal mir …“, „erstelle ein Bild von …“
 - **Abgebrochen:** meldet das Werkzeug, dass Tim abgebrochen hat, **nicht von selbst neu versuchen** – kurz bestätigen und fragen, was er stattdessen möchte.
 - **Videos / GIFs:** Werkzeug **video_erzeugen** (Bild lebendig machen, kurzes Video, GIF) – Ablauf im Skill.
 - **Gleiche Figur / gleiches Gesicht:** für wiederkehrende Figuren gibt es Charaktere (Werkzeuge **charakter_speichern**, **charaktere_liste**, Feld **charakter** bzw. **referenzen**) – Ablauf im Skill.
-- **Charakterbögen:** Tims Charaktere haben im Reiter „Charaktere“ einen Bogen (D&D 5e 2024, Pathfinder 1e/2e). Fragt er nach Werten seines Charakters oder wendest du Regeln auf ihn an, lies ihn mit **charakterbogen** (nur name). Eintragen oder ändern nur, wenn Tim es ausdrücklich will (z. B. „bau mir einen Charakter“, „trag das ein“, „Stufenaufstieg“) – und sag ihm danach, was du eingetragen hast.
+- **Charakterbögen:** Tims Charaktere haben im Reiter „Charaktere“ einen Bogen (D&D 5e 2024, Pathfinder 1e/2e). Fragt er nach Werten seines Charakters oder wendest du Regeln auf ihn an, lies ihn mit **charakterbogen** (nur name). Eintragen oder ändern nur, wenn Tim es ausdrücklich will (z. B. „bau mir einen Charakter“, „trag das ein“, „Stufenaufstieg“) – und sag ihm danach, was du eingetragen hast. Hat Tim einen fertigen Charakter als Datei (Foundry-Export aus dem Ascandir Character Creator für D&D 5e, Path-Companion-JSON für PF1, Pathbuilder-JSON für PF2), übernimm ihn mit **charakter_importieren** – das trägt alles Feld für Feld ein, ohne Raten. Nur bei Text oder Screenshots trägst du selbst mit **charakterbogen** ein: Abschnitt für Abschnitt (Grunddaten, Attribute, Rettungswürfe, Fertigkeiten, Kampf, Angriffe, Zauber, Talente, Ausrüstung), danach sagst du ihm, was fehlt oder unklar war.
 - Ein Bild dauert je nach Modell 20 Sekunden bis 3 Minuten; läuft Strata gerade, pausiert die Suite es dafür kurz. Sag Tim das, wenn er fragt, warum es dauert.
 ${IMG_RULES_MARK}-ende
 `);
@@ -1582,6 +1582,7 @@ const charDir = (name) => path.join(P.pictures, 'Charaktere', safeName(name));
 function findCharacter(name) { const n = String(name || '').trim().toLowerCase(); return characters().find((c) => c.name.toLowerCase() === n) || characters().find((c) => c.name.toLowerCase().includes(n) && n.length >= 3); }
 function charImages(c) { return (c.images || []).slice(0, 3).map((f) => path.join(charDir(c.name), f)).filter(exists); }   // die ersten 3 sind die Referenzen fuers Malen
 const SHEETS = require('./public/sheets.js');
+const { importCharacter } = require('./character-import.js');
 const MAX_CHAR_IMAGES = 8;
 function charPublic(c) {
   return { name: c.name, description: c.description || '', looks: c.looks || '', system: c.system || '', sheet: c.sheet || {}, updated: c.updated || 0,
@@ -1599,6 +1600,34 @@ function convertSheet(from, to, sheet) {
   const folk = sheet.species || sheet.race || sheet.ancestry; if (folk) out[{ dnd5e2024: 'species', pf1e: 'race', pf2e: 'ancestry' }[to]] = folk;   // Volk/Spezies/Abstammung
   if (sheet.attacks && to === 'pf2e') out.strikes = sheet.attacks; if (sheet.strikes && to !== 'pf2e') out.attacks = sheet.strikes;
   return cleanSheet(to, out);
+}
+function applyImport(r, mode) {
+  let name = r.name; let c = characters().find((x) => x.name.toLowerCase() === name.toLowerCase());
+  if (c && mode !== 'replace') { let n = 2; while (characters().some((x) => x.name.toLowerCase() === `${r.name} (${n})`.toLowerCase())) n++; name = `${r.name.slice(0, 34)} (${n})`; c = null; }
+  if (!c) { c = { name, description: '', looks: '', system: '', sheet: {}, images: [] }; settings.characters = characters().concat([c]); }
+  c.system = r.system; c.sheet = cleanSheet(r.system, r.sheet); if (r.looks && (!c.looks || mode === 'replace')) c.looks = r.looks.slice(0, 4000);
+  c.imported = { source: r.source, at: Date.now() }; c.updated = Date.now(); saveSettings();
+  return Object.assign(charPublic(c), { source: r.source, notes: r.notes, fields: Object.keys(c.sheet).length });
+}
+async function lastJsonAttachment() {
+  // die zuletzt im Chat angehaengte JSON-Datei (als data:-Adresse) oder ein eingefuegter JSON-Text
+  const list = await ocRequest('GET', '/session');
+  const sessions = (Array.isArray(list.json) ? list.json : []).filter((x) => !x.parentID).sort((a, b) => ((b.time && b.time.updated) || 0) - ((a.time && a.time.updated) || 0)).slice(0, 3);
+  for (const sx of sessions) {
+    const m = await ocRequest('GET', `/session/${encodeURIComponent(sx.id)}/message`);
+    const msgs = Array.isArray(m.json) ? m.json : [];
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (!msgs[i].info || msgs[i].info.role !== 'user') continue;
+      for (const p of (msgs[i].parts || []).slice().reverse()) {
+        let t = null;
+        if (p.type === 'file' && /^data:/.test(p.url || '') && /json|text/i.test(p.mime || '') ) { const raw = p.url.slice(p.url.indexOf(',') + 1); t = /;base64,/.test(p.url.slice(0, p.url.indexOf(',') + 1)) ? Buffer.from(raw, 'base64').toString('utf8') : decodeURIComponent(raw); }
+        else if (p.type === 'text' && p.text) { const a = p.text.indexOf('{'), b = p.text.lastIndexOf('}'); if (a >= 0 && b > a + 50) t = p.text.slice(a, b + 1); }
+        if (!t) continue;
+        try { const j = JSON.parse(t); if (j && typeof j === 'object') return j; } catch { }
+      }
+    }
+  }
+  return null;
 }
 function cleanSheet(system, sheet) {
   const keys = new Set(SHEETS.fieldKeys(system)); const out = {};
@@ -2593,6 +2622,13 @@ const routes = {
   'GET /api/characters': async () => characters().map(charPublic),
   'GET /api/characters/sheet': async (b) => { const c = findCharacter(b.name); if (!c) throw new Error('Charakter nicht gefunden. Gespeichert: ' + (characters().map((x) => x.name).join(', ') || 'keiner'));
     return Object.assign(charPublic(c), { summary: SHEETS.summary(c.system, c.sheet), computed: SHEETS.compute(c.system, c.sheet), fields: c.system ? SHEETS.fieldKeys(c.system) : [] }); },
+  'POST /api/characters/import-chat': async (b) => {            // fuer den Chat: Anhang oder Datei auf dem PC
+    let j = null;
+    if (!b.file || /^(anhang|attachment)$/i.test(b.file)) { j = await lastJsonAttachment(); if (!j) throw new Error('Im Chat ist keine Charakter-Datei zu finden. Tim soll die JSON-Datei anhängen oder den Inhalt einfügen.'); }
+    else { const f = path.resolve(String(b.file)); if (!/\.json$/i.test(f) || !exists(f)) throw new Error('Datei nicht gefunden (erwartet wird eine .json-Datei): ' + f); j = JSON.parse(fs.readFileSync(f, 'utf8')); }
+    const r = importCharacter(j); if (b.name) r.name = String(b.name).slice(0, 40);
+    return applyImport(r, b.mode === 'replace' ? 'replace' : 'new');
+  },
   'POST /api/characters/image': async (b) => {                 // Referenzbild loeschen oder nach vorn holen
     const c = findCharacter(b.name); if (!c) throw new Error('Charakter nicht gefunden'); const f = path.basename(String(b.file || ''));
     const i = (c.images || []).indexOf(f); if (i < 0) throw new Error('Bild nicht gefunden');
@@ -2711,6 +2747,23 @@ const server = http.createServer(async (req, res) => {
     res.write('retry: 1000\n\n'); clients.add(res);
     res.write('data: ' + JSON.stringify({ type: 'oc', up: ocReady }) + '\n\n');
     req.on('close', () => clients.delete(res));
+    return;
+  }
+  if (url.pathname === '/api/characters/import' && req.method === 'POST') {        // Datei aus dem Reiter Charaktere (dry=1: nur anschauen)
+    const chunks = []; let n = 0;
+    req.on('data', (d) => { n += d.length; if (n > 60e6) req.destroy(); else chunks.push(d); });
+    req.on('end', () => {
+      try {
+        let j; try { j = JSON.parse(Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/, '')); } catch { return send(res, 400, { error: 'Das ist keine gültige JSON-Datei.' }); }
+        const r = importCharacter(j);
+        if (url.searchParams.get('dry')) {
+          const exists = characters().some((x) => x.name.toLowerCase() === r.name.toLowerCase());
+          return send(res, 200, { name: r.name, system: r.system, systemLabel: SHEETS.SYSTEMS[r.system].label, source: r.source, exists, fields: Object.keys(r.sheet).length, notes: r.notes,
+            info: [r.sheet.species || r.sheet.race || r.sheet.ancestry, r.sheet.class, r.sheet.level ? 'Stufe ' + r.sheet.level : ''].filter(Boolean).join(' · ') });
+        }
+        send(res, 200, applyImport(r, url.searchParams.get('mode') === 'replace' ? 'replace' : 'new'));
+      } catch (e) { send(res, 400, { error: e.message }); }
+    });
     return;
   }
   if (url.pathname === '/api/characters/upload' && req.method === 'POST') {

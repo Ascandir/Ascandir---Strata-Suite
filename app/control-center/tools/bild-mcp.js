@@ -70,6 +70,15 @@ const CHAR_SHEET = {
     felder: { type: 'object', description: 'Nur zum Ändern: Feldname → Wert', additionalProperties: true },
     aussehen: { type: 'string', description: 'Optische Beschreibung auf Deutsch (für Tim lesbar) – nur auf Wunsch ändern' } }, required: ['name'] },
 };
+const CHAR_IMPORT = {
+  name: 'charakter_importieren',
+  description: 'Übernimmt einen fertigen Charakter aus einer Datei in Tims Reiter „Charaktere“ – exakt, ohne Raten: Foundry-VTT-Export eines dnd5e-Charakters (z. B. aus dem Ascandir Character Creator) → D&D 5e (2024), Path-Companion-JSON → Pathfinder 1e, Pathbuilder-2e-JSON („Export JSON“) → Pathfinder 2e. '
+    + 'Nur auf Tims Wunsch („nimm den auf“, „trag den ein“). datei: "anhang" für die im Chat angehängte oder eingefügte JSON, oder der volle Pfad einer .json-Datei. Gibt es den Namen schon, wird ein neuer Charakter mit Zusatz (2) angelegt – außer modus "ersetzen" (dann bleiben die Bilder, Bogen wird überschrieben; vorher Tim fragen).',
+  inputSchema: { type: 'object', properties: {
+    datei: { type: 'string', description: '"anhang" oder voller Pfad zur .json-Datei' },
+    name: { type: 'string', description: 'Optional: anderer Name als in der Datei' },
+    modus: { type: 'string', enum: ['neu', 'ersetzen'], description: 'Standard neu' } }, required: ['datei'] },
+};
 const CHAR_LIST = { name: 'charaktere_liste', description: 'Zeigt die gespeicherten Charaktere aus Tims Reiter „Charaktere“: Regelsystem, Klasse/Stufe, Aussehen und Zahl der Referenzbilder. Für die vollen Werte: charakterbogen.', inputSchema: { type: 'object', properties: {} } };
 function suiteReq(method, p, obj) {
   const body = obj ? JSON.stringify(obj) : null;
@@ -117,7 +126,7 @@ async function toolList() {
     t.description += '\nGespeicherte Charaktere: ' + chars.map((c) => `${c.name} (${c.images.length} Referenzbild${c.images.length === 1 ? '' : 'er'})`).join(', ');
   }
   if (!inst.some((m) => m.id === 'qwenedit')) t.description += '\nHinweis: Qwen-Image-Edit ist nicht installiert – referenzen gehen erst, wenn Tim es unter Modelle → Bildgenerator installiert. charakter wirkt bis dahin nur über die gespeicherte Beschreibung.';
-  return [t, CHAR_SAVE, CHAR_LIST, CHAR_SHEET, VIDEO];
+  return [t, CHAR_SAVE, CHAR_LIST, CHAR_SHEET, CHAR_IMPORT, VIDEO];
 }
 
 function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
@@ -144,6 +153,15 @@ async function handle(m) {
         + `Gespeichert unter: ${r.video.file}${r.gif ? ', ' + r.gif.file : ''}`;
       return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } });
     } catch (e) { return send({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Video fehlgeschlagen: ' + e.message }] } }); }
+  }
+  if (m.method === 'tools/call' && m.params && m.params.name === 'charakter_importieren') {
+    const a = m.params.arguments || {};
+    try {
+      const r = await suiteReq('POST', '/api/characters/import-chat', { file: a.datei, name: a.name, mode: a.modus === 'ersetzen' ? 'replace' : 'new' });
+      const s = await suiteReq('GET', '/api/characters/sheet?name=' + encodeURIComponent(r.name));
+      const text = `Importiert aus ${r.source}: „${r.name}“ (${r.fields} Felder).${r.notes && r.notes.length ? '\nHinweise: ' + r.notes.join(' ') : ''}\n${s.summary}\n\nSag Tim kurz, was übernommen wurde und was er prüfen sollte. Er findet den Charakter im Reiter „Charaktere“; ein Referenzbild kann er dort hochladen.`;
+      return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } });
+    } catch (e) { return send({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Import fehlgeschlagen: ' + e.message }] } }); }
   }
   if (m.method === 'tools/call' && m.params && m.params.name === 'charakterbogen') {
     const a = m.params.arguments || {};

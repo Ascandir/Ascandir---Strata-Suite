@@ -200,5 +200,22 @@
     await flush();
     api('/api/characters/save', { name, system: sys }).then(() => { tab = 'look'; loadChars(name); }).catch((e) => toast(e.message, true));
   };
+  // ---------------------------------------------------------------- Importieren (Foundry dnd5e, Path Companion, Pathbuilder)
+  $('#btnCharImport').onclick = () => { $('#charImportFile').value = ''; $('#charImportFile').click(); };
+  $('#charImportFile').onchange = async () => {
+    const f = $('#charImportFile').files[0]; $('#charImportFile').value = ''; if (!f) return;      // zurücksetzen: dieselbe Datei erneut wählen geht dann auch
+    const post = async (q) => { const r = await fetch('/api/characters/import?' + q, { method: 'POST', body: f }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Fehler ' + r.status); return j; };
+    try {
+      const d = await post('dry=1');
+      const btns = d.exists ? [['Abbrechen', ''], ['Als neuen anlegen', 'new'], ['Bestehenden ersetzen', 'replace', 'danger']] : [['Abbrechen', ''], ['Importieren', 'new', 'primary']];
+      const v = await dialog(`<h2>${esc(d.name)} importieren?</h2><p>${esc(d.systemLabel)} aus ${esc(d.source)}${d.info ? ' – ' + esc(d.info) : ''}. ${d.fields} Felder werden übernommen.</p>`
+        + (d.exists ? `<p class="muted">Einen Charakter „${esc(d.name)}“ gibt es schon. <b>Ersetzen</b> überschreibt seinen Charakterbogen endgültig (Bilder und Bildbeschreibung bleiben). <b>Als neuen anlegen</b> legt „${esc(d.name)} (2)“ an.</p>` : '')
+        + (d.notes && d.notes.length ? `<p class="muted">${d.notes.map(esc).join('<br>')}</p>` : ''), btns);
+      if (!v) return;
+      await flush();
+      const r = await post('mode=' + v); tab = 'sheet'; await loadChars(r.name);
+      toast(`${r.name} importiert – ${r.fields} Felder`);
+    } catch (e) { toast(e.message, true); }
+  };
   $('#charSearch').oninput = renderCards;
 })();
